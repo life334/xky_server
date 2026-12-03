@@ -149,11 +149,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 select 1 from proj_payment xy
                  where xy.project_id = p.id and xy.del_flag = '0'
                 <if test="planReportTimeBegin != null and planReportTimeBegin != ''">
-                   and coalesce(nullif(btrim(xy.plan_report_month), ''), to_char(xy.pay_time, 'YYYY-MM'))
+                   and nullif(btrim(xy.plan_report_month), '')
                        &gt;= left(cast(#{planReportTimeBegin} as text), 7)
                 </if>
                 <if test="planReportTimeEnd != null and planReportTimeEnd != ''">
-                   and coalesce(nullif(btrim(xy.plan_report_month), ''), to_char(xy.pay_time, 'YYYY-MM'))
+                   and nullif(btrim(xy.plan_report_month), '')
                        &lt;= left(cast(#{planReportTimeEnd} as text), 7)
                 </if>
             )

@@ -135,6 +135,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where id = #{id}
     </update>
 
+    <!-- 单列更新拟上报时间（支持置空；updatePayment 的 <if test="!= null"> 无法把字段更新为 null，见铁律 #43 同类问题） -->
+    <update id="updatePlanReportMonth">
+        update proj_payment
+        set plan_report_month = #{planReportMonth}, update_time = now()
+        where id = #{id} and del_flag = '0'
+    </update>
+
     <delete id="deletePaymentByIds" parameterType="Long">
         update proj_payment set del_flag = '2' where id in
         <foreach collection="array" item="id" open="(" separator="," close=")">

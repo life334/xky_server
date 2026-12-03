@@ -33,6 +33,16 @@ public interface ProjPaymentMapper
     public int updatePayment(ProjPayment payment);
 
     /**
+     * 单列更新拟上报时间（支持置空：planReportMonth 传 null 即清空该字段）
+     *
+     * @param id 付款记录ID
+     * @param planReportMonth 拟上报时间（yyyy-MM），可为 null
+     * @return 影响行数
+     */
+    public int updatePlanReportMonth(@org.apache.ibatis.annotations.Param("id") Long id,
+                                     @org.apache.ibatis.annotations.Param("planReportMonth") String planReportMonth);
+
+    /**
      * 批量删除（逻辑删除）
      */
     public int deletePaymentByIds(Long[] ids);

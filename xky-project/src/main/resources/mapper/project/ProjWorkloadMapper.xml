@@ -476,13 +476,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 AND EXISTS (
                     select 1 from proj_payment pt
                      where pt.project_id = p.id and pt.del_flag = '0'
-                       and coalesce(nullif(btrim(pt.plan_report_month), ''), to_char(pt.pay_time, 'YYYY-MM')) is not null
+                       and nullif(btrim(pt.plan_report_month), '') is not null
                     <if test="begin != null and begin != ''">
-                       and coalesce(nullif(btrim(pt.plan_report_month), ''), to_char(pt.pay_time, 'YYYY-MM'))
+                       and nullif(btrim(pt.plan_report_month), '')
                            &gt;= left(cast(#{begin} as text), 7)
                     </if>
                     <if test="end != null and end != ''">
-                       and coalesce(nullif(btrim(pt.plan_report_month), ''), to_char(pt.pay_time, 'YYYY-MM'))
+                       and nullif(btrim(pt.plan_report_month), '')
                            &lt;= left(cast(#{end} as text), 7)
                     </if>
                 )

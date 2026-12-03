@@ -360,7 +360,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     -->
     <sql id="summaryTimeExpr"><choose>
         <when test="dimension == 'closeTime'">p.close_time</when>
-        <when test="dimension == 'planReportTime'">to_date(coalesce(nullif(btrim(pm.plan_report_month), ''), to_char(pm.pay_time, 'YYYY-MM')) || '-01', 'YYYY-MM-DD')</when>
+        <when test="dimension == 'planReportTime'">to_date(nullif(btrim(pm.plan_report_month), '') || '-01', 'YYYY-MM-DD')</when>
         <otherwise>pm.pay_time</otherwise>
     </choose></sql>
 
@@ -386,13 +386,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </when>
             <!-- 按「拟上报月份」（付款笔级 YYYY-MM）：字符串比较，同一笔只落在自己的那一个月 -->
             <when test="dimension == 'planReportTime'">
-                AND coalesce(nullif(btrim(pm.plan_report_month), ''), to_char(pm.pay_time, 'YYYY-MM')) IS NOT NULL
+                AND nullif(btrim(pm.plan_report_month), '') IS NOT NULL
                 <if test="begin != null and begin != ''">
-                    AND coalesce(nullif(btrim(pm.plan_report_month), ''), to_char(pm.pay_time, 'YYYY-MM'))
+                    AND nullif(btrim(pm.plan_report_month), '')
                         &gt;= to_char(to_date(#{begin}, 'YYYY-MM-DD'), 'YYYY-MM')
                 </if>
                 <if test="end != null and end != ''">
-                    AND coalesce(nullif(btrim(pm.plan_report_month), ''), to_char(pm.pay_time, 'YYYY-MM'))
+                    AND nullif(btrim(pm.plan_report_month), '')
                         &lt;= to_char(to_date(#{end}, 'YYYY-MM-DD'), 'YYYY-MM')
                 </if>
             </when>

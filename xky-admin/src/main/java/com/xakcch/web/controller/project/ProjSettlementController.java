@@ -36,6 +36,7 @@ import com.xakcch.project.mapper.ProjPaymentMapper;
 import com.xakcch.project.mapper.ProjProjectMapper;
 import com.xakcch.project.mapper.ProjWorkloadMapper;
 import com.xakcch.project.report.DynamicColumnExcelExporter;
+import com.xakcch.project.report.PlanReportMonthResolver;
 import com.xakcch.project.report.ProjectExportAggregator;
 import com.xakcch.project.report.ProjectExportFieldPool;
 import com.xakcch.project.service.IProjProjectService;
@@ -73,6 +74,10 @@ public class ProjSettlementController extends BaseController
     /** 导出数据装配器（与项目列表导出共用同一套取值口径，唯一出处） */
     @Autowired
     private ProjectExportAggregator exportAggregator;
+
+    /** 拟上报时间规则推导（需求 2026-11-23，唯一收口） */
+    @Autowired
+    private PlanReportMonthResolver planReportMonthResolver;
 
     private static final SimpleDateFormat DATE_FMT = new SimpleDateFormat("yyyy-MM-dd");
 
@@ -802,6 +807,9 @@ public class ProjSettlementController extends BaseController
             }
         }
 
+        // 拟上报时间按规则重算（需求 2026-11-23）：保存完付款/工作量后统一收口
+        planReportMonthResolver.recalc(projectId);
+
         return success();
     }
 
@@ -870,6 +878,9 @@ public class ProjSettlementController extends BaseController
             }
         }
 
+        // 拟上报时间按规则重算（需求 2026-11-23）：保存完工作量后统一收口
+        planReportMonthResolver.recalc(projectId);
+
         return success();
     }
 
@@ -915,6 +926,9 @@ public class ProjSettlementController extends BaseController
             projectMapper.updatePayRemark(projectId, remark, username);
         }
 
+        // 拟上报时间按规则重算（需求 2026-11-23）：保存完付款/退款后统一收口
+        planReportMonthResolver.recalc(projectId);
+
         return success();
     }
 
@@ -926,7 +940,8 @@ public class ProjSettlementController extends BaseController
      *   <li>无 id → 新增，付款类型缺省 {@code other}（唯一索引已放宽：只对 advance/final 约束，见 sql/38）；</li>
      *   <li>本次未提交的存量行 → 逻辑删除（用户在弹窗里点「删除」的那一行）。</li>
      * </ul>
-     * 每行的拟上报月份为空时，按口径兜底为该笔到账时间（pay_time）的年月。
+     * 每行拟上报月份空即存空（不再兜底为到账年月）；保存完成后由 PlanReportMonthResolver
+     * 按规则（需求 2026-11-23）统一重算预付款/尾款两笔的拟上报时间。
      * ⚠️ 只处理付款（非退款），退款由 {@link #saveRefunds} 单独整组替换。
      */
     private void savePaymentRows(Object paymentsObj, Long projectId, String username, String remark)
@@ -935,6 +950,8 @@ public class ProjSettlementController extends BaseController
             .filter(pm -> !"refund".equals(pm.getPaymentType()))
             .collect(Collectors.toList());
         Set<Long> existIds = exist.stream().map(ProjPayment::getId).collect(Collectors.toSet());
+        Map<Long, ProjPayment> existById = exist.stream()
+            .collect(Collectors.toMap(ProjPayment::getId, pm -> pm));
         Set<Long> keepIds = new HashSet<>();
 
         if (paymentsObj instanceof List<?> list)
@@ -955,11 +972,9 @@ public class ProjSettlementController extends BaseController
                 // 空行防御：金额、到账时间、发票信息全空且未作废 → 不落库
                 if (amount == null && payTime == null && !hasInvoice && !voided) continue;
 
+                // 拟上报时间不再兜底为到账年月（需求 2026-11-23）：空即存空，
+                // 统一由保存完成后的 PlanReportMonthResolver 按规则重算
                 String month = (String) row.get("planReportMonth");
-                if (StringUtils.isBlank(month) && payTime != null)
-                {
-                    month = DateUtils.parseDateToStr("yyyy-MM", payTime);
-                }
                 month = StringUtils.isBlank(month) ? null : month.trim();
 
                 Long id = toLong(row.get("id"));
@@ -984,6 +999,16 @@ public class ProjSettlementController extends BaseController
                 if (pm.getId() != null)
                 {
                     paymentMapper.updatePayment(pm);
+                    // 用户显式清空拟上报时间：updatePayment 的 <if test="!= null"> 写不进 null，
+                    // 需走单列更新置空，否则旧值残留会被 resolver 的手工值保护误判保留
+                    if (month == null)
+                    {
+                        ProjPayment old = existById.get(pm.getId());
+                        if (old != null && StringUtils.isNotBlank(old.getPlanReportMonth()))
+                        {
+                            paymentMapper.updatePlanReportMonth(pm.getId(), null);
+                        }
+                    }
                     keepIds.add(pm.getId());
                 }
                 else

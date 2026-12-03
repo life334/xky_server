@@ -593,7 +593,7 @@ public class ProjectExportAggregator
 
     /**
      * 该项目所有付款笔的「拟上报月份」去重升序拼接（{@code 2025-11、2026-03}）。
-     * 某笔未填按口径兜底为其到账时间的年月；退款笔不参与。
+     * 未填的笔不计入（真正的空，需求 2026-11-23 起不再兜底为到账年月）；退款笔不参与。
      */
     private String payPlanReportMonths(List<ProjPayment> payments)
     {
@@ -603,8 +603,7 @@ public class ProjectExportAggregator
         }
         return payments.stream()
             .filter(pm -> !"refund".equals(pm.getPaymentType()))
-            .map(pm -> StringUtils.isNotBlank(pm.getPlanReportMonth()) ? pm.getPlanReportMonth().trim()
-                : (pm.getPayTime() != null ? DateUtils.parseDateToStr("yyyy-MM", pm.getPayTime()) : ""))
+            .map(pm -> StringUtils.isNotBlank(pm.getPlanReportMonth()) ? pm.getPlanReportMonth().trim() : "")
             .filter(StringUtils::isNotBlank)
             .distinct()
             .sorted()

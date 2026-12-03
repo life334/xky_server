@@ -76,7 +76,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <sql id="payPlanMonthCond">
         <choose>
             <when test="(f.planReportTimeBegin != null and f.planReportTimeBegin != '') or (f.planReportTimeEnd != null and f.planReportTimeEnd != '')">
-                coalesce(nullif(btrim(plan_report_month), ''), to_char(pay_time, 'YYYY-MM'))
+                nullif(btrim(plan_report_month), '')
                     between <include refid="payPlanMonthBegin"/> and <include refid="payPlanMonthEnd"/>
             </when>
             <!-- 未填筛选 ⇒ 全部付款笔都算（filter(where true) 等价于不写 filter） -->
@@ -129,8 +129,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                    <!-- 该项目所有付款笔的拟上报月份（去重升序，用「、」拼接）——报表列「拟上报时间」。
                         ⚠️ 展示列不按月过滤：要让用户看到这个项目的钱分别拟上报在哪些月。
                            金额列才按月过滤，两者不要混。 -->
-                   string_agg(distinct coalesce(nullif(btrim(plan_report_month), ''), to_char(pay_time, 'YYYY-MM')),
-                              '、' order by coalesce(nullif(btrim(plan_report_month), ''), to_char(pay_time, 'YYYY-MM'))) as plan_months
+                   string_agg(distinct nullif(btrim(plan_report_month), ''),
+                              '、' order by nullif(btrim(plan_report_month), '')) as plan_months
             from proj_payment
             where del_flag = '0'
             group by project_id
@@ -315,11 +315,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 select 1 from proj_payment xy_prt
                  where xy_prt.project_id = p.id and xy_prt.del_flag = '0'
                 <if test="f.planReportTimeBegin != null and f.planReportTimeBegin != ''">
-                   and coalesce(nullif(btrim(xy_prt.plan_report_month), ''), to_char(xy_prt.pay_time, 'YYYY-MM'))
+                   and nullif(btrim(xy_prt.plan_report_month), '')
                        &gt;= left(cast(#{f.planReportTimeBegin} as text), 7)
                 </if>
                 <if test="f.planReportTimeEnd != null and f.planReportTimeEnd != ''">
-                   and coalesce(nullif(btrim(xy_prt.plan_report_month), ''), to_char(xy_prt.pay_time, 'YYYY-MM'))
+                   and nullif(btrim(xy_prt.plan_report_month), '')
                        &lt;= left(cast(#{f.planReportTimeEnd} as text), 7)
                 </if>
             )

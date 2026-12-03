@@ -40,6 +40,7 @@ import com.xakcch.project.mapper.ProjProjectMapper;
 import com.xakcch.project.mapper.ProjTaskMapper;
 import com.xakcch.project.mapper.ProjWorkloadMapper;
 import com.xakcch.project.report.DynamicColumnExcelExporter;
+import com.xakcch.project.report.PlanReportMonthResolver;
 import com.xakcch.project.report.ProjectExportAggregator;
 import com.xakcch.project.report.ProjectExportFieldPool;
 import com.xakcch.project.service.IProjProjectService;
@@ -77,6 +78,10 @@ public class ProjProjectServiceImpl implements IProjProjectService
     /** 导出数据装配器（与费用结算导出共用同一套取值口径，唯一出处） */
     @Autowired
     private ProjectExportAggregator exportAggregator;
+
+    /** 拟上报时间规则推导（需求 2026-11-23，唯一收口） */
+    @Autowired
+    private PlanReportMonthResolver planReportMonthResolver;
 
     @Autowired
     private IProjDashboardService dashboardService;
@@ -413,6 +418,9 @@ public class ProjProjectServiceImpl implements IProjProjectService
         // 保存首笔付款（如有）
         saveFirstPayment(project);
 
+        // 拟上报时间按规则重算（需求 2026-11-23）：首笔付款落库后统一收口
+        planReportMonthResolver.recalc(project.getId());
+
         return rows;
     }
 
@@ -486,6 +494,9 @@ public class ProjProjectServiceImpl implements IProjProjectService
         {
             priceRecalcService.recalcExternalPrices(project.getId(), null, true);
         }
+
+        // 拟上报时间按规则重算（需求 2026-11-23）：办结/归档/办结回退/close_time 变化后统一收口
+        planReportMonthResolver.recalc(project.getId());
 
         return rows;
     }
@@ -578,6 +589,10 @@ public class ProjProjectServiceImpl implements IProjProjectService
         materialMapper.insertMaterial(material);
         // 事务提交后派发通知（档案管理/生产管理待办 + 管理员/质量管理消息；幂等）
         registerCloseNotify(id);
+
+        // 拟上报时间按规则重算（需求 2026-11-23）：办结瞬间预付款/尾款目标值发生变化
+        planReportMonthResolver.recalc(id);
+
         return rows;
     }
 
@@ -646,15 +661,19 @@ public class ProjProjectServiceImpl implements IProjProjectService
                 result.put("assignDateShifted", Boolean.TRUE);
                 result.put("newAssignDate", newAssign.toString());
                 result.put("totalDuration", keep);
+                planReportMonthResolver.recalc(id);
                 return result;
             }
             result.put("assignDateShifted", Boolean.FALSE);
             result.put("reason", "原总时长为空，未调整安排日期");
+            planReportMonthResolver.recalc(id);
             return result;
         }
 
         // 正常路径：总时长快照跟随新办结时间重算（安排日期 → 办结日期，仅工作日，含头含尾）
         resnapshotTotalDuration(project, closeDay);
+        // 办结时间变化会影响规则 2 的目标年月（办结日期年月），必须重算拟上报时间
+        planReportMonthResolver.recalc(id);
         return result;
     }
 
@@ -1002,38 +1021,65 @@ public class ProjProjectServiceImpl implements IProjProjectService
 
     /**
      * 保存首笔付款（插入或更新 project_id = 当前项目且 payment_type = 'advance' 的记录）
-     * 如果首笔付款金额为空，则删除已有的 advance 记录
+     *
+     * <p>⚠️ 2026-11-23 修复「保存项目信息把结算数据清掉」：本页只有金额/付款时间/付款单位/付款方式
+     *    4 项，而 {@code upsertPayment} 的 ON CONFLICT DO UPDATE 会<b>无条件覆盖</b>拟上报月份、
+     *    开票信息、动态字段与备注（这些都是「费用结算 → 到账信息」维护的列）。
+     *    现在先查已有行并回填这些列再 upsert，避免一次项目编辑把结算页填的值清成 NULL。
+     *
+     * <p>⚠️ firstPayment* 是 transient 字段：PUT 不带这几个字段时同样解析为 null，
+     *    无法区分「本次没涉及预付款」与「用户把金额清空」。按「没涉及」处理（直接 return），
+     *    避免任何简化提交 / 其它调用入口把整笔付款（连同发票、拟上报月份）删掉。
+     *    需要清空或删除预付款请在「费用结算 → 到账信息」里操作。
      */
     private void saveFirstPayment(ProjProject project)
     {
-        if (project.getFirstPaymentAmount() != null && project.getFirstPaymentAmount().compareTo(java.math.BigDecimal.ZERO) > 0)
+        java.math.BigDecimal amount = project.getFirstPaymentAmount();
+        if (amount == null)
         {
-            ProjPayment payment = new ProjPayment();
-            payment.setProjectId(project.getId());
-            payment.setPaymentType("advance");
-            payment.setAmount(project.getFirstPaymentAmount());
-            payment.setPayTime(project.getFirstPaymentTime());
-            payment.setPayUnit(project.getFirstPaymentUnit());
-            payment.setPayMethod(project.getFirstPaymentMethod());
-            payment.setCreateBy(project.getUpdateBy() != null ? project.getUpdateBy() : project.getCreateBy());
-            payment.setRemark("签约首付款");
-            paymentMapper.upsertPayment(payment);
+            return;
+        }
+        boolean positive = amount.compareTo(java.math.BigDecimal.ZERO) > 0;
+
+        ProjPayment query = new ProjPayment();
+        query.setProjectId(project.getId());
+        query.setPaymentType("advance");
+        List<ProjPayment> existing = paymentMapper.selectPaymentList(query);
+        ProjPayment old = (existing != null && !existing.isEmpty()) ? existing.get(0) : null;
+
+        // 本来就没有预付款、且本次金额 ≤ 0 ⇒ 不插入一条空行
+        if (old == null && !positive)
+        {
+            return;
+        }
+
+        ProjPayment payment = new ProjPayment();
+        payment.setProjectId(project.getId());
+        payment.setPaymentType("advance");
+        payment.setAmount(positive ? amount : null);
+        payment.setPayTime(positive ? project.getFirstPaymentTime() : null);
+        payment.setPayUnit(positive ? project.getFirstPaymentUnit() : null);
+        payment.setPayMethod(positive ? project.getFirstPaymentMethod() : null);
+        payment.setCreateBy(project.getUpdateBy() != null ? project.getUpdateBy() : project.getCreateBy());
+
+        if (old != null)
+        {
+            // 回填「费用结算页维护」的列：项目信息修改页没有这些输入项，
+            // 不回填就会被 upsert 的 EXCLUDED.* 覆盖成 NULL（发票信息会直接可见丢失）。
+            payment.setPlanReportMonth(old.getPlanReportMonth());
+            payment.setInvoiceNo(old.getInvoiceNo());
+            payment.setInvoiceUnit(old.getInvoiceUnit());
+            payment.setInvoiceDate(old.getInvoiceDate());
+            payment.setInvoiceAmount(old.getInvoiceAmount());
+            payment.setInvoiceStatus(old.getInvoiceStatus());
+            payment.setExtraData(old.getExtraData());
+            payment.setRemark(old.getRemark());
         }
         else
         {
-            // 金额为空或 ≤0 → 清空已有的首付款记录
-            ProjPayment query = new ProjPayment();
-            query.setProjectId(project.getId());
-            query.setPaymentType("advance");
-            List<ProjPayment> existing = paymentMapper.selectPaymentList(query);
-            if (existing != null && !existing.isEmpty())
-            {
-                for (ProjPayment p : existing)
-                {
-                    paymentMapper.deletePaymentByIds(new Long[]{p.getId()});
-                }
-            }
+            payment.setRemark("签约首付款");
         }
+        paymentMapper.upsertPayment(payment);
     }
 
     /**
