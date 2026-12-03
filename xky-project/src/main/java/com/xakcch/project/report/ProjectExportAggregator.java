@@ -46,8 +46,9 @@ import com.xakcch.system.service.ISysWorkdayCalendarService;
  *   <li>单元格取值格式化（字典转标签 / 日期 / 金额数值）</li>
  * </ul>
  *
- * <p>⚠️ 行粒度不在这里决定：项目列表 = 一项目一行（人级字段由调用方合并），
- *    费用结算 = 一负责人一行（拆行逻辑仍在 Controller）。本类只保证「项目级取值」一致。
+ * <p>⚠️ 行粒度不在这里决定（2026-12-03 需求 G 起两页均为一负责人一行）：
+ *    按「登记人」分组的公共方法 {@link #groupWorkloadsByUser} 在本类收口，
+ *    两页导出各自调用后逐人铺行。本类只保证「取值口径」一致。
  */
 @Component
 public class ProjectExportAggregator
@@ -191,6 +192,43 @@ public class ProjectExportAggregator
     {
         String st = p.getStatus();
         return "closed".equals(st) || "archived".equals(st);
+    }
+
+    /** user_id 为空 / 0 的工作量行归入此分组键（显示为「未指定」，不冒充任何登记人） */
+    public static final String NULL_USER_KEY = "#NULL#";
+
+    /** 分组行登记人缺失时的显示名 */
+    public static final String UNKNOWN_USER_NAME = "未指定";
+
+    /**
+     * 按「登记人」分组工作量行（LinkedHashMap 保序）：内外工作量都属于登记人
+     * （外部 2026-10 起也按人录入）；user_id 为空 / 0 的行归入 {@link #NULL_USER_KEY} 组，
+     * 单独成行、不丢数据也不冒充某个人。
+     *
+     * <p>项目列表导出 / 费用结算导出共用（需求 2026-12-03，拆行口径唯一收口）。</p>
+     *
+     * @param userNamesOut 输出参数：分组键 → 登记人名（取该组第一条非空 userName）
+     * @return 分组键 → 该登记人的工作量行（保序）
+     */
+    public Map<String, List<ProjWorkload>> groupWorkloadsByUser(List<ProjWorkload> workloads,
+                                                                Map<String, String> userNamesOut)
+    {
+        Map<String, List<ProjWorkload>> byUser = new LinkedHashMap<>();
+        if (workloads != null)
+        {
+            for (ProjWorkload w : workloads)
+            {
+                boolean noUser = w.getUserId() == null || w.getUserId() == 0L;
+                String uk = noUser ? NULL_USER_KEY : String.valueOf(w.getUserId());
+                byUser.computeIfAbsent(uk, k -> new ArrayList<>()).add(w);
+                String nm = w.getUserName();
+                if (nm != null && !nm.trim().isEmpty())
+                {
+                    userNamesOut.putIfAbsent(uk, nm.trim());
+                }
+            }
+        }
+        return byUser;
     }
 
     // ==================== 节点组装 ====================
@@ -568,7 +606,7 @@ public class ProjectExportAggregator
         return String.valueOf(raw);
     }
 
-    /** 数值文本化：去掉多余的零，最多保留 2 位小数（2.10 → 2.1） */
+    /** 数值文本化：去掉多余的零，最多保留 3 位小数（2.100 → 2.1，2026-12-03 金额精度统一 3 位） */
     public String fmtNum(BigDecimal v)
     {
         if (v == null)
@@ -576,9 +614,9 @@ public class ProjectExportAggregator
             return "";
         }
         BigDecimal s = v.stripTrailingZeros();
-        if (s.scale() > 2)
+        if (s.scale() > 3)
         {
-            s = s.setScale(2, RoundingMode.HALF_UP);
+            s = s.setScale(3, RoundingMode.HALF_UP);
         }
         return s.toPlainString();
     }

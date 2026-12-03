@@ -237,21 +237,25 @@ public class ProjCollectionServiceImpl implements IProjCollectionService
     {
         params.remove("groupBy");
         params.remove("leaderJoin");
-        List<Map<String, Object>> rows = collectionMapper.selectReceivedDetail(params);
+        List<Map<String, Object>> rows = collectionMapper.selectPaymentProjectExportList(params);
         List<PaymentDetailExportVo> result = new ArrayList<>();
         for (Map<String, Object> row : rows)
         {
+            Object lc = row.get("lineCount");
+            int lineCount = lc instanceof Number ? ((Number) lc).intValue() : 1;
             result.add(new PaymentDetailExportVo(
                     str(row.get("projectCode")),
                     str(row.get("projectName")),
                     str(row.get("clientUnit")),
-                    paymentTypeText(str(row.get("paymentType"))),
-                    num(row.get("amount")),
-                    date(row.get("payTime")),
                     date(row.get("closeTime")),
+                    str(row.get("paymentType")),
+                    str(row.get("amount")),
+                    str(row.get("payTime")),
                     str(row.get("payUnit")),
                     str(row.get("payMethod")),
-                    str(row.get("remark"))));
+                    str(row.get("remark")),
+                    num(row.get("totalAmount")),
+                    lineCount));
         }
         return result;
     }

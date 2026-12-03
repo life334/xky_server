@@ -27,6 +27,7 @@ import com.xakcch.project.domain.vo.PaymentDetailExportVo;
 import com.xakcch.common.utils.DateUtils;
 import com.xakcch.common.utils.file.FileUtils;
 import com.xakcch.project.report.DynamicColumnExcelExporter;
+import com.xakcch.project.report.PaymentDetailProjectExporter;
 import com.xakcch.project.service.IProjCollectionService;
 
 /**
@@ -113,11 +114,10 @@ public class ProjCollectionController extends BaseController
     @PreAuthorize("@ss.hasPermi('project:collection:export')")
     @Log(title = "回款管理", businessType = BusinessType.EXPORT)
     @PostMapping("/paymentExport")
-    public void paymentExport(HttpServletResponse response, @RequestParam Map<String, Object> params)
+    public void paymentExport(HttpServletResponse response, @RequestParam Map<String, Object> params) throws IOException
     {
         List<PaymentDetailExportVo> list = collectionService.selectPaymentExportList(params);
-        ExcelUtil<PaymentDetailExportVo> util = new ExcelUtil<PaymentDetailExportVo>(PaymentDetailExportVo.class);
-        util.exportExcel(response, list, "到账明细");
+        PaymentDetailProjectExporter.export(response, list, "到账明细");
     }
 
     /**

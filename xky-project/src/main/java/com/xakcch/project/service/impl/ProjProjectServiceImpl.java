@@ -1,12 +1,13 @@
 package com.xakcch.project.service.impl;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -237,8 +238,10 @@ public class ProjProjectServiceImpl implements IProjProjectService
      * {@link ProjectExportAggregator}（取值），与费用结算导出完全同源；
      * 未知 key 一律忽略（防越权 / 拼错产生空列）。</p>
      *
-     * <p>行粒度：<b>一项目一行</b>（人级字段「登记人 / 内部·外部工作量明细 / 产值」合并成
-     * 多值文本或项目合计；内部产值统一含 6000 保底）。费用结算页仍是一负责人一行。</p>
+     * <p>行粒度（2026-12-03 需求 G 起，与费用结算导出同一套语义）：勾了工作量/产值列时
+     * <b>一负责人一行</b>（按登记人分组，口径收口在
+     * {@link ProjectExportAggregator#groupWorkloadsByUser}；内部产值 = 该人各栏之和、
+     * 统一含 6000 保底）；没勾工作量/产值列或无工作量时一项目一行。</p>
      */
     private Map<String, Object> buildExportData(List<String> fields, List<ProjProject> list)
     {
@@ -281,17 +284,59 @@ public class ProjProjectServiceImpl implements IProjProjectService
         // 字典列整批预载：循环内纯内存查表（详见 ProjectExportAggregator#loadDictMaps 注释）
         Map<String, Map<String, String>> dictMaps = exportAggregator.loadDictMaps(validKeys);
 
+        // 拆不拆行只看勾了什么（与结算导出一致）：勾了内部或外部工作量/产值列才按登记人拆行
+        boolean needInternalLanes = validKeys.contains("internalWorkload") || validKeys.contains("internalOutput");
+        boolean needExternal = validKeys.contains("externalWorkload") || validKeys.contains("externalOutput");
+
         List<List<Object>> rows = new ArrayList<>();
         for (ProjProject p : list)
         {
             List<ProjWorkload> workloads = workloadMap.getOrDefault(p.getId(), Collections.emptyList());
             Map<String, Object> node = exportAggregator.buildNode(p, workloadMap, paymentMap);
-            List<Object> row = new ArrayList<>();
-            for (String key : validKeys)
+
+            if (workloads.isEmpty() || (!needInternalLanes && !needExternal))
             {
-                row.add(exportValue(key, p, node, workloads, liveDuration, catOrder, dictMaps));
+                // 一项目一行：负责人 = 项目负责人去重拼接；无工作量项目的工作量/产值列留空
+                Object leaderNames = node.get("leaderNames");
+                rows.add(buildProjectRow(validKeys, p, node,
+                        leaderNames == null ? "" : String.valueOf(leaderNames),
+                        null, null, null, null, liveDuration, dictMaps));
+                continue;
             }
-            rows.add(row);
+
+            // 一负责人一行（需求 2026-12-03）：分组口径与结算导出同源（装配器唯一收口）
+            Map<String, String> userNames = new LinkedHashMap<>();
+            Map<String, List<ProjWorkload>> byUser =
+                    exportAggregator.groupWorkloadsByUser(workloads, userNames);
+            for (Map.Entry<String, List<ProjWorkload>> e : byUser.entrySet())
+            {
+                List<ProjWorkload> mine = e.getValue();
+                String owner = userNames.getOrDefault(e.getKey(), ProjectExportAggregator.UNKNOWN_USER_NAME);
+                String extText = exportAggregator.buildWorkloadText(mine, "external", catOrder);
+                BigDecimal extOutput = exportAggregator.sumOutput(mine, true);
+
+                String innerText = null;
+                BigDecimal innerOutput = null;
+                if (needInternalLanes)
+                {
+                    List<ProjWorkload> allInternal = new ArrayList<>();
+                    for (ProjWorkload w : mine)
+                    {
+                        if ("internal".equals(w.getBillingType()))
+                        {
+                            allInternal.add(w);
+                        }
+                    }
+                    if (!allInternal.isEmpty())
+                    {
+                        innerText = exportAggregator.buildWorkloadText(allInternal, "internal", catOrder);
+                        // 内部产值 = 该人各栏产值之和，每栏「管线新测+修测」不足 6000 按 6000 计
+                        innerOutput = exportAggregator.laneInternalOutput(allInternal);
+                    }
+                }
+                rows.add(buildProjectRow(validKeys, p, node, owner, extText, extOutput,
+                        innerText, innerOutput, liveDuration, dictMaps));
+            }
         }
 
         Map<String, Object> result = new HashMap<>();
@@ -302,27 +347,13 @@ public class ProjProjectServiceImpl implements IProjProjectService
     }
 
     /**
-     * 单个单元格取值（一项目一行口径）。
-     *
-     * <p>人级字段在这里合并：登记人 = 该项目工作量登记人去重后「、」拼接；
-     * 内部/外部工作量 = 明细文本（逐条换行）；产值 = 项目合计（内部含 6000 保底）。</p>
+     * 项目级单元格取值（行级列「负责人 / 内部·外部工作量明细 / 产值」已改在
+     * {@link #buildProjectRow} 按「登记人」逐行取值，不走这里）。
      */
     private Object exportValue(String key, ProjProject p, Map<String, Object> node,
-                               List<ProjWorkload> workloads, Map<Long, Integer> liveDuration,
-                               Map<String, Integer> catOrder, Map<String, Map<String, String>> dictMaps)
+                               Map<Long, Integer> liveDuration,
+                               Map<String, Map<String, String>> dictMaps)
     {
-        if ("internalWorkload".equals(key))
-        {
-            return exportAggregator.buildWorkloadText(workloads, "internal", catOrder);
-        }
-        if ("externalWorkload".equals(key))
-        {
-            return exportAggregator.buildWorkloadText(workloads, "external", catOrder);
-        }
-        if ("userName".equals(key))
-        {
-            return exportWorkloadUserNames(workloads);
-        }
         if ("totalDuration".equals(key))
         {
             if (exportAggregator.isFinished(p))
@@ -337,23 +368,48 @@ public class ProjProjectServiceImpl implements IProjProjectService
         return exportAggregator.formatValue(key, type, node.get(key), dictMaps);
     }
 
-    /** 一项目一行时「登记人」列：该项目所有工作量登记人去重后「、」拼接（无则空串） */
-    private String exportWorkloadUserNames(List<ProjWorkload> workloads)
+    /**
+     * 组装一行导出数据（2026-12-03 需求 G 起两页同一套行语义）。
+     *
+     * <p>行级列由调用方按「登记人」算好传入：负责人 = 该行登记人（无工作量项目 =
+     * 项目负责人拼接）；内外工作量 = 该人明细文本；内外产值 = 该人份额（内部按栏套
+     * 6000 保底）。项目级列复用 {@link #exportValue}（总时长、字典格式化等口径不变）。</p>
+     */
+    private List<Object> buildProjectRow(List<String> validKeys, ProjProject p, Map<String, Object> node,
+                                         String ownerName, String extText, BigDecimal extOutput,
+                                         String innerText, BigDecimal innerOutput,
+                                         Map<Long, Integer> liveDuration,
+                                         Map<String, Map<String, String>> dictMaps)
     {
-        if (workloads == null || workloads.isEmpty())
+        List<Object> row = new ArrayList<>();
+        for (String key : validKeys)
         {
-            return "";
-        }
-        Set<String> names = new LinkedHashSet<>();
-        for (ProjWorkload w : workloads)
-        {
-            String nm = w.getUserName();
-            if (nm != null && !nm.trim().isEmpty())
+            if ("userName".equals(key))
             {
-                names.add(nm.trim());
+                row.add(ownerName == null ? "" : ownerName);
+            }
+            else if ("externalWorkload".equals(key))
+            {
+                row.add(extText);
+            }
+            else if ("internalWorkload".equals(key))
+            {
+                row.add(innerText);
+            }
+            else if ("externalOutput".equals(key))
+            {
+                row.add(extOutput);
+            }
+            else if ("internalOutput".equals(key))
+            {
+                row.add(innerOutput);
+            }
+            else
+            {
+                row.add(exportValue(key, p, node, liveDuration, dictMaps));
             }
         }
-        return String.join("、", names);
+        return row;
     }
 
     /**

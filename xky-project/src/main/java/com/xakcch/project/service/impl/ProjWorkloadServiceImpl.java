@@ -86,7 +86,7 @@ public class ProjWorkloadServiceImpl implements IProjWorkloadService
     }
 
     /**
-     * 自动计算产值
+     * 自动计算产值（金额统一 3 位小数，2026-12-03；与 DB numeric(12,3) 同口径）
      * 内部产值 = 工作量 × 内部单价
      * 外部产值 = 工作量 × 外部单价
      */
@@ -96,14 +96,14 @@ public class ProjWorkloadServiceImpl implements IProjWorkloadService
         {
             workload.setInternalOutput(
                 workload.getWorkload().multiply(workload.getInternalPrice())
-                    .setScale(2, BigDecimal.ROUND_HALF_UP)
+                    .setScale(3, BigDecimal.ROUND_HALF_UP)
             );
         }
         if (workload.getWorkload() != null && workload.getExternalPrice() != null)
         {
             workload.setExternalOutput(
                 workload.getWorkload().multiply(workload.getExternalPrice())
-                    .setScale(2, BigDecimal.ROUND_HALF_UP)
+                    .setScale(3, BigDecimal.ROUND_HALF_UP)
             );
         }
     }
@@ -191,7 +191,7 @@ public class ProjWorkloadServiceImpl implements IProjWorkloadService
         {
             result.add(new OutputDetailExportVo(
                     str(row.get("projectCode")),
-                    str(row.get("projectName")),
+                    str(row.get("categoryName")),
                     str(row.get("clientUnit")),
                     date(row.get("closeTime")),
                     num(row.get("internalOutput")),

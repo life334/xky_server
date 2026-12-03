@@ -60,6 +60,11 @@ public interface ProjCollectionMapper
     public List<Map<String, Object>> selectReceivedDetail(Map<String, Object> params);
 
     /**
+     * 到账明细导出（一项目一行）：与 selectReceivedDetail 同口径，按项目聚合笔级列为多行文本
+     */
+    public List<Map<String, Object>> selectPaymentProjectExportList(Map<String, Object> params);
+
+    /**
      * 到账合计（到账金额 / 退款金额 / 净额 / 笔数）
      */
     public Map<String, Object> selectPaymentSummary(Map<String, Object> params);

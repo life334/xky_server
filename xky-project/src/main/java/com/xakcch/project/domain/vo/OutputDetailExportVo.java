@@ -16,8 +16,9 @@ public class OutputDetailExportVo
     @Excel(name = "工程编号")
     private String projectCode;
 
-    @Excel(name = "项目名称")
-    private String projectName;
+    /** 「项目名称」已按需求去掉，同位置改为「项目类别」（2026-12-03） */
+    @Excel(name = "项目类别")
+    private String categoryName;
 
     @Excel(name = "委托单位")
     private String clientUnit;
@@ -39,11 +40,11 @@ public class OutputDetailExportVo
     {
     }
 
-    public OutputDetailExportVo(String projectCode, String projectName, String clientUnit,
+    public OutputDetailExportVo(String projectCode, String categoryName, String clientUnit,
             Date closeTime, BigDecimal internalOutput, BigDecimal externalOutput, String projectNature)
     {
         this.projectCode = projectCode;
-        this.projectName = projectName;
+        this.categoryName = categoryName;
         this.clientUnit = clientUnit;
         this.closeTime = closeTime;
         this.internalOutput = internalOutput;
@@ -61,14 +62,14 @@ public class OutputDetailExportVo
         this.projectCode = projectCode;
     }
 
-    public String getProjectName()
+    public String getCategoryName()
     {
-        return projectName;
+        return categoryName;
     }
 
-    public void setProjectName(String projectName)
+    public void setCategoryName(String categoryName)
     {
-        this.projectName = projectName;
+        this.categoryName = categoryName;
     }
 
     public String getClientUnit()

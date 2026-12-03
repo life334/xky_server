@@ -93,11 +93,7 @@ public class ProjSettlementController extends BaseController
     /** 工作量明细文本列的列宽（字符数）：要能容下「管线探测（含数据）：12.5千米」 */
     private static final int WORKLOAD_TEXT_WIDTH = 30;
 
-    /** user_id 为空的工作量的分组键 */
-    private static final String NULL_USER_KEY = "#NULL#";
-
-    /** user_id 为空的工作量在「负责人」列显示的名字 */
-    private static final String UNKNOWN_USER_NAME = "未指定";
+    // 分组键 /「未指定」显示名收口在 ProjectExportAggregator（NULL_USER_KEY / UNKNOWN_USER_NAME）
 
     /** 「全部」量级阈值：pageSize 达到该值时不分页（与前端 Pagination 组件 ALL_SIZE 一致） */
     private static final int ALL_SIZE = 100000;
@@ -353,27 +349,17 @@ public class ProjSettlementController extends BaseController
                 continue;
             }
 
-            // ① 按「负责人」分组：内外工作量都属于登记人（外部 2026-10 起也按人录入）。
-            //    user_id 为空 / 0 的行归入「未指定」组，单独成行，不丢数据也不冒充某个人。
-            Map<String, List<ProjWorkload>> byUser = new LinkedHashMap<>();
+            // ① 按「负责人」分组：口径收口在装配器（user_id 空/0 归「未指定」组），
+            //    项目列表导出 2026-12-03 起共用同一套拆行逻辑
             Map<String, String> userNames = new LinkedHashMap<>();
-            for (ProjWorkload w : workloads)
-            {
-                boolean noUser = w.getUserId() == null || w.getUserId() == 0L;
-                String uk = noUser ? NULL_USER_KEY : String.valueOf(w.getUserId());
-                byUser.computeIfAbsent(uk, k -> new ArrayList<>()).add(w);
-                String nm = w.getUserName();
-                if (nm != null && !nm.trim().isEmpty())
-                {
-                    userNames.putIfAbsent(uk, nm.trim());
-                }
-            }
+            Map<String, List<ProjWorkload>> byUser =
+                    exportAggregator.groupWorkloadsByUser(workloads, userNames);
 
             // ② 每位负责人 = 一行：外部合并一份、内部合并一份（明细逐条换行，不标栏号）
             for (Map.Entry<String, List<ProjWorkload>> e : byUser.entrySet())
             {
                 List<ProjWorkload> mine = e.getValue();
-                String owner = userNames.getOrDefault(e.getKey(), UNKNOWN_USER_NAME);
+                String owner = userNames.getOrDefault(e.getKey(), ProjectExportAggregator.UNKNOWN_USER_NAME);
                 String extText = exportAggregator.buildWorkloadText(mine, "external", catOrder);
                 BigDecimal extOutput = exportAggregator.sumOutput(mine, true);
 

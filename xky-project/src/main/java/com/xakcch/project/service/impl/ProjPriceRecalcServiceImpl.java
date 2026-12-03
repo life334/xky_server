@@ -197,7 +197,7 @@ public class ProjPriceRecalcServiceImpl implements IProjPriceRecalcService
                     // （与前端 calcRow 一致：effQty = max(工作量, 起步量)）
                     effQty = mr.minQuantity;
                 }
-                output = rr.price.multiply(effQty).setScale(2, RoundingMode.HALF_UP);
+                output = rr.price.multiply(effQty).setScale(3, RoundingMode.HALF_UP);
             }
 
             // 备份导入推导价：重算为合同价/字典价时，把导入推导价写入 extra_data.origin_price 以便还原

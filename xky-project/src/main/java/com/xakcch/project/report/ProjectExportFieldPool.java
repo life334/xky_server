@@ -24,8 +24,8 @@ import java.util.Set;
  * <p>⚠️ 只纳入业务字段。系统字段（ID/创建人/创建时间/更新人/更新时间）与
  *    项目动态字段暂不纳入（2026-11-11 用户确认）。
  *
- * <p>⚠️ 行粒度不由本类决定：项目列表 = 一项目一行（人级字段合并成多值/合计），
- *    费用结算 = 一负责人一行 —— 两页保持各自现有语义。
+ * <p>⚠️ 行粒度不由本类决定：两页均为<b>一负责人一行</b>（2026-12-03 需求 G，
+ *    项目列表导出与费用结算导出同一套行语义，按工作量登记人拆行）。
  */
 public final class ProjectExportFieldPool
 {
@@ -40,9 +40,6 @@ public final class ProjectExportFieldPool
     public static final String GROUP_CONTRACT = "contract";
     /** 分组：工作量与产值 */
     public static final String GROUP_WORKLOAD = "workload";
-    /** 分组：结算付款 */
-    public static final String GROUP_SETTLEMENT = "settlement";
-
     /** 单个字段定义（不可变） */
     public static final class Field
     {
@@ -130,31 +127,15 @@ public final class ProjectExportFieldPool
         add(list, "contractNo", "合同编号", "text", GROUP_CONTRACT, 20, null, false, false);
         add(list, "contractAmount", "合同金额", "number", GROUP_CONTRACT, 16, null, false, false);
         // ==================== 工作量与产值 ====================
-        // 项目负责人：proj_leader 汇总（多值逗号分隔）；与结算的「登记人」不是同一概念
-        add(list, "leaderNames", "项目负责人", "text", GROUP_WORKLOAD, 18, null, true, false);
-        // 登记人：工作量登记人（结算页按它拆行）。项目列表一项目一行时合并为多值
-        add(list, "userName", "登记人", "text", GROUP_WORKLOAD, 14, null, false, true);
+        // 负责人：工作量按项目负责人录入，登记人 100% 出自 proj_leader（2026-12-03 测试库核对），
+        // 两列合并为一个 key（2026-12-03 用户确认）：项目列表=项目负责人去重拼接；结算=按登记人拆行。
+        add(list, "userName", "负责人", "text", GROUP_WORKLOAD, 18, null, true, true);
         // 内部/外部工作量：单元格内多行明细文本（与结算导出一致），不是数字
         add(list, "internalWorkload", "内部工作量", "text", GROUP_WORKLOAD, 30, null, false, true);
         // 内部产值：统一「含 6000 保底」口径（2026-11-11 用户确认），与结算页合计一致
         add(list, "internalOutput", "内部产值", "money", GROUP_WORKLOAD, 16, null, false, true);
         add(list, "externalWorkload", "外部工作量", "text", GROUP_WORKLOAD, 30, null, false, true);
         add(list, "externalOutput", "外部产值", "money", GROUP_WORKLOAD, 16, null, false, true);
-        // ==================== 结算付款 ====================
-        add(list, "planReportTime", "拟上报时间", "text", GROUP_SETTLEMENT, 18, null, false, true);
-        add(list, "prepayAmount", "预付款", "money", GROUP_SETTLEMENT, 14, null, false, true);
-        add(list, "prepayDate", "预付款时间", "date", GROUP_SETTLEMENT, 14, null, false, true);
-        add(list, "payUnit", "付款单位", "text", GROUP_SETTLEMENT, 20, null, false, true);
-        add(list, "payMethod", "付款方式", "text", GROUP_SETTLEMENT, 14, null, false, true);
-        add(list, "tailAmount", "尾款", "money", GROUP_SETTLEMENT, 14, null, false, true);
-        add(list, "tailDate", "尾款时间", "date", GROUP_SETTLEMENT, 14, null, false, true);
-        add(list, "refundAmount", "退款金额", "money", GROUP_SETTLEMENT, 14, null, false, true);
-        add(list, "refundDate", "退款时间", "date", GROUP_SETTLEMENT, 14, null, false, true);
-        add(list, "invoiceStatus", "开票状态", "text", GROUP_SETTLEMENT, 12, null, false, true);
-        add(list, "invoiceUnit", "开票单位", "text", GROUP_SETTLEMENT, 20, null, false, true);
-        add(list, "invoiceAmount", "开票金额", "money", GROUP_SETTLEMENT, 14, null, false, true);
-        add(list, "payRemark", "付款备注", "text", GROUP_SETTLEMENT, 24, null, false, true);
-
         FIELDS = Collections.unmodifiableList(list);
 
         Map<String, Field> map = new LinkedHashMap<>();

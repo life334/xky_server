@@ -584,6 +584,49 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         ORDER BY pm.pay_time DESC NULLS LAST, pm.id DESC
     </select>
 
+    <!--
+      到账明细导出（一项目一行）：与 selectReceivedDetail 同一口径（paymentSummaryFrom），
+      先过滤命中笔，再按项目聚合。6 个笔级列统一按「到账时间倒序 + id 倒序」string_agg，
+      保证每格第 N 行对应第 N 笔；换行符 E'\n' 由导出器设置 wrapText 后显示为多行。
+      ⚠️ 所有 string_agg 必须 COALESCE 成非 null（否则 null 被跳过导致各列错行）；
+      ⚠️ 退款按负值展示与合计；
+      ⚠️ 排序 max(pay_time) 作为项目级排序键，与页面「最新在前」一致。
+    -->
+    <select id="selectPaymentProjectExportList" parameterType="map" resultType="java.util.LinkedHashMap">
+        SELECT
+            p.id AS "projectId",
+            p.project_code AS "projectCode",
+            p.project_name AS "projectName",
+            p.client_unit AS "clientUnit",
+            p.close_time AS "closeTime",
+            string_agg(CASE pm.payment_type
+                         WHEN 'advance' THEN '预付款'
+                         WHEN 'final' THEN '尾款'
+                         WHEN 'refund' THEN '退款'
+                         WHEN 'other' THEN '其他'
+                         ELSE COALESCE(pm.payment_type, '')
+                       END, E'\n' ORDER BY pm.pay_time DESC NULLS LAST, pm.id DESC) AS "paymentType",
+            string_agg(TO_CHAR(CASE WHEN pm.payment_type = 'refund'
+                                    THEN -COALESCE(pm.amount, 0)
+                                    ELSE COALESCE(pm.amount, 0) END, 'FM9999999990.00'),
+                       E'\n' ORDER BY pm.pay_time DESC NULLS LAST, pm.id DESC) AS "amount",
+            string_agg(COALESCE(TO_CHAR(pm.pay_time, 'YYYY-MM-DD'), ''),
+                       E'\n' ORDER BY pm.pay_time DESC NULLS LAST, pm.id DESC) AS "payTime",
+            string_agg(COALESCE(pm.pay_unit, ''),
+                       E'\n' ORDER BY pm.pay_time DESC NULLS LAST, pm.id DESC) AS "payUnit",
+            string_agg(COALESCE(pm.pay_method, ''),
+                       E'\n' ORDER BY pm.pay_time DESC NULLS LAST, pm.id DESC) AS "payMethod",
+            string_agg(DISTINCT NULLIF(btrim(pm.remark), ''),
+                       E'\n' ORDER BY NULLIF(btrim(pm.remark), '')) AS "remark",
+            COALESCE(SUM(CASE WHEN pm.payment_type = 'refund'
+                              THEN -COALESCE(pm.amount, 0)
+                              ELSE COALESCE(pm.amount, 0) END), 0) AS "totalAmount",
+            CAST(COUNT(*) AS int) AS "lineCount"
+        <include refid="paymentSummaryFrom"/>
+        GROUP BY p.id, p.project_code, p.project_name, p.client_unit, p.close_time
+        ORDER BY MAX(pm.pay_time) DESC NULLS LAST, p.id DESC
+    </select>
+
     <!-- 按项目查询催收记录（时间倒序） -->
     <select id="selectLogListByProjectId" parameterType="Long" resultType="com.xakcch.project.domain.ProjCollectionLog">
         SELECT

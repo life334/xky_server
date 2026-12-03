@@ -659,7 +659,7 @@ public class ProjImportServiceImpl implements IProjImportService
             BigDecimal remain = total.subtract(baseSum);
             if (remain.signum() > 0) {
                 for (ImportPreviewWorkload w : priced) {
-                    w.setOutput(w.getUnitPrice().multiply(w.getWorkload()).setScale(2, RoundingMode.HALF_UP));
+                    w.setOutput(w.getUnitPrice().multiply(w.getWorkload()).setScale(3, RoundingMode.HALF_UP));
                 }
                 BigDecimal wlSum = sumWorkload(unpriced);
                 if (wlSum.signum() > 0) {
@@ -689,13 +689,13 @@ public class ProjImportServiceImpl implements IProjImportService
             ImportPreviewWorkload w = items.get(i);
             w.setUnitPrice(unitPriceFn.apply(w));
             if (i < items.size() - 1) {
-                BigDecimal out = w.getUnitPrice().multiply(w.getWorkload()).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal out = w.getUnitPrice().multiply(w.getWorkload()).setScale(3, RoundingMode.HALF_UP);
                 w.setOutput(out);
                 sumOut = sumOut.add(out);
             }
         }
         ImportPreviewWorkload last = items.get(items.size() - 1);
-        BigDecimal tail = total.subtract(sumOut).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal tail = total.subtract(sumOut).setScale(3, RoundingMode.HALF_UP);
         last.setOutput(tail);
         if (last.getWorkload().signum() != 0) {
             last.setUnitPrice(tail.divide(last.getWorkload(), 4, RoundingMode.HALF_UP));

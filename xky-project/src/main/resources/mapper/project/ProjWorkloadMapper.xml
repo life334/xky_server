@@ -582,6 +582,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             p.project_code AS "projectCode",
             p.project_name AS "projectName",
             p.client_unit AS "clientUnit",
+            COALESCE(NULLIF(c.name, ''), '(未分类)') AS "categoryName",
             p.close_time AS "closeTime",
             COALESCE(ws.int_out, 0) AS "internalOutput",
             COALESCE(ws.ext_out, 0) AS "externalOutput",

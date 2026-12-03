@@ -5,60 +5,78 @@ import java.util.Date;
 import com.xakcch.common.annotation.Excel;
 
 /**
- * 到账明细导出行（「到账统计」页签导出，与到账汇总同一口径）
+ * 到账明细导出行（「到账统计」页签导出）
+ *
+ * <p>一个项目一行：项目级列取单值；付款类型 / 金额 / 到账时间 / 付款单位 / 付款方式 / 备注
+ * 为笔级列，单元格内以换行分隔多笔（第 N 行对应第 N 笔，按到账时间倒序），各列严格对齐；
+ * 另附「金额合计」列（命中笔求和，退款负值冲减）。</p>
  *
  * @author liuyonghui
  */
 public class PaymentDetailExportVo
 {
-    @Excel(name = "工程编号")
+    @Excel(name = "工程编号", sort = 1, width = 20)
     private String projectCode;
 
-    @Excel(name = "项目名称")
+    @Excel(name = "项目名称", sort = 2, width = 34)
     private String projectName;
 
-    @Excel(name = "客户全称")
+    @Excel(name = "客户全称", sort = 3, width = 34)
     private String clientUnit;
 
-    @Excel(name = "付款类型")
-    private String paymentType;
-
-    @Excel(name = "金额(元)")
-    private BigDecimal amount;
-
-    @Excel(name = "到账时间", dateFormat = "yyyy-MM-dd")
-    private Date payTime;
-
-    @Excel(name = "办结时间", dateFormat = "yyyy-MM-dd")
+    @Excel(name = "办结时间", sort = 4, width = 13, dateFormat = "yyyy-MM-dd")
     private Date closeTime;
 
-    @Excel(name = "付款单位")
+    /** 笔级多行：每笔一行，按到账时间倒序 */
+    @Excel(name = "付款类型", sort = 5, width = 12, wrapText = true)
+    private String paymentType;
+
+    /** 笔级多行：每笔金额一行（退款为负） */
+    @Excel(name = "金额(元)", sort = 6, width = 16)
+    private String amount;
+
+    /** 笔级多行：每笔到账时间一行 */
+    @Excel(name = "到账时间", sort = 8, width = 13)
+    private String payTime;
+
+    /** 笔级多行：每笔付款单位一行 */
+    @Excel(name = "付款单位", sort = 9, width = 30)
     private String payUnit;
 
-    @Excel(name = "付款方式")
+    /** 笔级多行：每笔付款方式一行 */
+    @Excel(name = "付款方式", sort = 10, width = 14)
     private String payMethod;
 
-    @Excel(name = "备注")
+    /** 笔级多行：每笔备注一行 */
+    @Excel(name = "备注", sort = 11, width = 30, wrapText = true)
     private String remark;
+
+    @Excel(name = "金额合计(元)", sort = 7, width = 18, scale = 2)
+    private BigDecimal totalAmount;
+
+    /** 该项目命中的到账笔数（不导出，供导出器按笔数设置行高） */
+    private int lineCount;
 
     public PaymentDetailExportVo()
     {
     }
 
     public PaymentDetailExportVo(String projectCode, String projectName, String clientUnit,
-            String paymentType, BigDecimal amount, Date payTime, Date closeTime,
-            String payUnit, String payMethod, String remark)
+            Date closeTime, String paymentType, String amount, String payTime,
+            String payUnit, String payMethod, String remark, BigDecimal totalAmount, int lineCount)
     {
         this.projectCode = projectCode;
         this.projectName = projectName;
         this.clientUnit = clientUnit;
+        this.closeTime = closeTime;
         this.paymentType = paymentType;
         this.amount = amount;
         this.payTime = payTime;
-        this.closeTime = closeTime;
         this.payUnit = payUnit;
         this.payMethod = payMethod;
         this.remark = remark;
+        this.totalAmount = totalAmount;
+        this.lineCount = lineCount;
     }
 
     public String getProjectCode()
@@ -91,6 +109,16 @@ public class PaymentDetailExportVo
         this.clientUnit = clientUnit;
     }
 
+    public Date getCloseTime()
+    {
+        return closeTime;
+    }
+
+    public void setCloseTime(Date closeTime)
+    {
+        this.closeTime = closeTime;
+    }
+
     public String getPaymentType()
     {
         return paymentType;
@@ -101,34 +129,24 @@ public class PaymentDetailExportVo
         this.paymentType = paymentType;
     }
 
-    public BigDecimal getAmount()
+    public String getAmount()
     {
         return amount;
     }
 
-    public void setAmount(BigDecimal amount)
+    public void setAmount(String amount)
     {
         this.amount = amount;
     }
 
-    public Date getPayTime()
+    public String getPayTime()
     {
         return payTime;
     }
 
-    public void setPayTime(Date payTime)
+    public void setPayTime(String payTime)
     {
         this.payTime = payTime;
-    }
-
-    public Date getCloseTime()
-    {
-        return closeTime;
-    }
-
-    public void setCloseTime(Date closeTime)
-    {
-        this.closeTime = closeTime;
     }
 
     public String getPayUnit()
@@ -159,5 +177,25 @@ public class PaymentDetailExportVo
     public void setRemark(String remark)
     {
         this.remark = remark;
+    }
+
+    public BigDecimal getTotalAmount()
+    {
+        return totalAmount;
+    }
+
+    public void setTotalAmount(BigDecimal totalAmount)
+    {
+        this.totalAmount = totalAmount;
+    }
+
+    public int getLineCount()
+    {
+        return lineCount;
+    }
+
+    public void setLineCount(int lineCount)
+    {
+        this.lineCount = lineCount;
     }
 }
