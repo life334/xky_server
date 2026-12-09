@@ -918,6 +918,8 @@ public class ProjProjectServiceImpl implements IProjProjectService
             {
                 project.setDataSource("manual");
             }
+            // 粘贴批量新增与手工新增 / Excel 导入保持一致：按委托单位关键词自动判定项目性质
+            project.setProjectNature(mandateService.resolveNature(project.getClientUnit()));
             resolveCategoryAndLeaders(project);
             recalcTotalDuration(project);
             projectMapper.insertProject(project);
