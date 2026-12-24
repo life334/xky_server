@@ -18,8 +18,9 @@ public class PaymentDetailExportVo
     @Excel(name = "工程编号", sort = 1, width = 20)
     private String projectCode;
 
-    @Excel(name = "项目名称", sort = 2, width = 34)
-    private String projectName;
+    /** 「项目名称」已按需求改为「项目类别」（取 proj_category.name） */
+    @Excel(name = "项目类别", sort = 2, width = 34)
+    private String categoryName;
 
     @Excel(name = "客户全称", sort = 3, width = 34)
     private String clientUnit;
@@ -61,12 +62,12 @@ public class PaymentDetailExportVo
     {
     }
 
-    public PaymentDetailExportVo(String projectCode, String projectName, String clientUnit,
+    public PaymentDetailExportVo(String projectCode, String categoryName, String clientUnit,
             Date closeTime, String paymentType, String amount, String payTime,
             String payUnit, String payMethod, String remark, BigDecimal totalAmount, int lineCount)
     {
         this.projectCode = projectCode;
-        this.projectName = projectName;
+        this.categoryName = categoryName;
         this.clientUnit = clientUnit;
         this.closeTime = closeTime;
         this.paymentType = paymentType;
@@ -89,14 +90,14 @@ public class PaymentDetailExportVo
         this.projectCode = projectCode;
     }
 
-    public String getProjectName()
+    public String getCategoryName()
     {
-        return projectName;
+        return categoryName;
     }
 
-    public void setProjectName(String projectName)
+    public void setCategoryName(String categoryName)
     {
-        this.projectName = projectName;
+        this.categoryName = categoryName;
     }
 
     public String getClientUnit()

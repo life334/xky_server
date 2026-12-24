@@ -454,8 +454,11 @@ public class ProjProjectServiceImpl implements IProjProjectService
             project.setDataSource("manual");
         }
         // 指令性任务自动打标：委托单位命中规则关键词 ⇒ 项目性质 = mandate
-        // （仅新建时判定，避免覆盖人工在项目列表里的批量调整）
-        project.setProjectNature(mandateService.resolveNature(project.getClientUnit()));
+        // （仅新建时判定，避免覆盖人工在项目列表里的批量调整；OA 同步若已从详情「工程性质」判定则以其为准）
+        if (project.getProjectNature() == null || project.getProjectNature().isEmpty())
+        {
+            project.setProjectNature(mandateService.resolveNature(project.getClientUnit()));
+        }
         // 项目类别：名称↔ID 互转（保证 engineering_project 与 project_category_id 永远一致）
         resolveCategoryAndLeaders(project);
         // 总时长自动计算（安排日期 → 今天，仅工作日；未办结时保存即重算）

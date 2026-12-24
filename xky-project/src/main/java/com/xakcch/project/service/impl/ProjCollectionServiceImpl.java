@@ -245,7 +245,7 @@ public class ProjCollectionServiceImpl implements IProjCollectionService
             int lineCount = lc instanceof Number ? ((Number) lc).intValue() : 1;
             result.add(new PaymentDetailExportVo(
                     str(row.get("projectCode")),
-                    str(row.get("projectName")),
+                    str(row.get("categoryName")),
                     str(row.get("clientUnit")),
                     date(row.get("closeTime")),
                     str(row.get("paymentType")),

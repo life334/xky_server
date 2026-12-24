@@ -596,7 +596,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         SELECT
             p.id AS "projectId",
             p.project_code AS "projectCode",
-            p.project_name AS "projectName",
+            COALESCE(NULLIF(c.name, ''), '(未分类)') AS "categoryName",
             p.client_unit AS "clientUnit",
             p.close_time AS "closeTime",
             string_agg(CASE pm.payment_type
@@ -623,7 +623,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                               ELSE COALESCE(pm.amount, 0) END), 0) AS "totalAmount",
             CAST(COUNT(*) AS int) AS "lineCount"
         <include refid="paymentSummaryFrom"/>
-        GROUP BY p.id, p.project_code, p.project_name, p.client_unit, p.close_time
+        GROUP BY p.id, p.project_code, c.name, p.client_unit, p.close_time
         ORDER BY MAX(pm.pay_time) DESC NULLS LAST, p.id DESC
     </select>
 

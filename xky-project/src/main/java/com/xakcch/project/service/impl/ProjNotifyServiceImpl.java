@@ -5,8 +5,10 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +44,9 @@ public class ProjNotifyServiceImpl implements IProjNotifyService
     private static final String CONFIG_POPUP_DURATION = "notify.popup.duration.seconds";
     private static final String CONFIG_POPUP_THROTTLE = "notify.popup.throttle.minutes";
     private static final String CONFIG_TODO_DUE = "notify.todo.due.days";
+    /** 结算录入待办排除规则（sys_config 可配）：类别名称含该关键词的项目无需录入结算 */
+    private static final String CONFIG_SETTLE_EXCLUDE_NAME_KEYWORD = "notify.settle.exclude.category_name_keyword";
+    private static final String DEFAULT_SETTLE_EXCLUDE_NAME_KEYWORD = "验线";
 
     /** role_key → 待办业务种类；不在表内的角色收消息 */
     private static final Map<String, String> TODO_KIND_BY_ROLE = Map.of(
@@ -103,6 +108,11 @@ public class ProjNotifyServiceImpl implements IProjNotifyService
         String routeQuery = "projectCode=" + code + "&from=notify";
         // due_time 在派发时一次性写入（超期判定的唯一口径）；循环内复用，避免逐条读配置
         Date dueTime = buildDueTime();
+        // 验线类项目无需录入结算：按类别名称关键词动态解析当前环境的 proj_category.id，
+        // 仅跳过 role-product 的 settle 待办，其它角色待办与「项目已办结」消息照常派发。
+        String settleExcludeKeyword = settleExcludeKeyword();
+        Set<Long> settleExcludeCategoryIds = new HashSet<>(notifyMapper.selectCategoryIdsByNameKeyword(settleExcludeKeyword));
+        boolean settleExcluded = isSettleExcluded(project, settleExcludeKeyword, settleExcludeCategoryIds);
         int sent = 0;
         for (Map<String, Object> rc : receivers)
         {
@@ -125,6 +135,10 @@ public class ProjNotifyServiceImpl implements IProjNotifyService
             n.setStatus("unread");
             n.setPriority("normal");
             String todoKind = TODO_KIND_BY_ROLE.get(roleKey);
+            if ("settle".equals(todoKind) && settleExcluded)
+            {
+                continue;
+            }
             if (todoKind != null)
             {
                 n.setNotifyType("todo");
@@ -157,6 +171,33 @@ public class ProjNotifyServiceImpl implements IProjNotifyService
         {
             log.info("[notify] 项目办结通知已派发 {} 条：{}（{}）", sent, name, code);
         }
+    }
+
+    /** 结算录入待办排除关键词（sys_config 可配，默认「验线」） */
+    private String settleExcludeKeyword()
+    {
+        String keyword = configService.selectConfigByKey(CONFIG_SETTLE_EXCLUDE_NAME_KEYWORD);
+        return StringUtils.isEmpty(keyword) ? DEFAULT_SETTLE_EXCLUDE_NAME_KEYWORD : keyword.trim();
+    }
+
+    /**
+     * 判断项目是否属于「无需录入结算」的验线类项目。
+     * 双口径均基于类别名称关键词，不依赖任何环境特定的类别 ID：
+     *   ① engineering_project 文本包含关键词（兼容外键为空的历史数据）；
+     *   ② project_category_id 命中当前库 proj_category 中名称含关键词的类别。
+     */
+    private boolean isSettleExcluded(ProjProject project, String keyword, Set<Long> excludeCategoryIds)
+    {
+        if (project == null || StringUtils.isEmpty(keyword))
+        {
+            return false;
+        }
+        String ep = project.getEngineeringProject();
+        if (ep != null && ep.contains(keyword))
+        {
+            return true;
+        }
+        return project.getProjectCategoryId() != null && excludeCategoryIds.contains(project.getProjectCategoryId());
     }
 
     /**

@@ -158,4 +158,9 @@ public interface ProjNotifyMapper
      * @return role_key 列表（已过滤停用/删除角色）
      */
     public List<String> selectRoleKeysByUserId(@Param("userId") Long userId);
+
+    /**
+     * 按类别名称关键词动态解析 project_category.id（不硬编码任何环境的 ID）
+     */
+    public List<Long> selectCategoryIdsByNameKeyword(@Param("keyword") String keyword);
 }

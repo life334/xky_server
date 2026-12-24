@@ -293,4 +293,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           and ur.user_id = #{userId}
     </select>
 
+    <select id="selectCategoryIdsByNameKeyword" resultType="Long">
+        select id
+        from proj_category
+        where del_flag = '0'
+          and name like concat('%', #{keyword}, '%')
+    </select>
+
 </mapper>

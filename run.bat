@@ -17,6 +17,9 @@ set JVM_OPTS=-Dname=%APP_NAME% -Duser.timezone=Asia/Shanghai -DLOG_PATH=%LOG_DIR
 set CONFIG_YML=%APP_DIR%config\application.yml
 set CONFIG_DRUID=%APP_DIR%config\application-druid.yml
 set CONFIG_PROD=%APP_DIR%config\application-prod.yml
+set CONFIG_OA=%APP_DIR%config\application-oa.yml
+set CONFIG_LOCATION=%CONFIG_YML%,%CONFIG_DRUID%,%CONFIG_PROD%
+if exist "%CONFIG_OA%" set CONFIG_LOCATION=%CONFIG_LOCATION%,%CONFIG_OA%
 
 rem 切到脚本所在目录：保证 ./xky-pgtools、./uploadPath、./logs 等相对路径都能找到
 rem （以服务/计划任务方式启动时，工作目录可能是 C:\Windows\System32）
@@ -96,7 +99,7 @@ set START_LOG=%LOG_DIR%\startup_%DT%.log
 
 echo [信息] [%date% %time%] 启动 %APP_NAME% ...
 
-start "xky-admin" /min java %JVM_OPTS% -jar "%JAR_FILE%" --spring.config.location="%CONFIG_YML%,%CONFIG_DRUID%,%CONFIG_PROD%"
+start "xky-admin" /min java %JVM_OPTS% -jar "%JAR_FILE%" --spring.config.location="%CONFIG_LOCATION%"
 
 timeout /t 2 /nobreak >nul
 

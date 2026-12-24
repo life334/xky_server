@@ -1,0 +1,165 @@
+# OA 项目同步配置示例
+# 生产环境复制为 config/application-oa.yml，按实际内网环境修改。
+# 账号密码优先使用环境变量 OA_USERNAME / OA_PASSWORD。
+
+oa:
+  enabled: false
+  base-url: http://192.168.29.190:20600
+  operator: oa-sync
+
+  login:
+    # http=直接请求登录接口；browser=使用本机 Chrome 登录并提取 Cookie。
+    # 当前 OA 密码由前端加密，推荐 browser。
+    mode: browser
+    path: /papi/passport/login/pclogin
+    method: POST
+    username: ${OA_USERNAME:}
+    password: ${OA_PASSWORD:}
+    username-field: username
+    password-field: password
+    content-type: application/json
+    # browser 模式下以下 Token 配置不参与认证。
+    token-path: data.token
+    token-header: Authorization
+    token-prefix: "Bearer "
+    token-query-param: ""
+    token-ttl-seconds: 1800
+    refresh-on-401: true
+    # 可选：登录业务成功码。为空时根据返回 JSON 的 status/fail 判断。
+    success-code: ""
+    browser:
+      # 为空时自动查找 Windows Chrome；也可指定 chrome.exe 完整路径。
+      chrome-path: ""
+      # 建议使用独立目录，避免占用用户日常 Chrome 配置。
+      user-data-dir: ""
+      headless: true
+      remote-debugging-port: 0
+      page-load-timeout-seconds: 30
+      login-timeout-seconds: 30
+      session-ttl-seconds: 1800
+      # 为空时打开 base-url，由 OA 自动跳转登录页。
+      login-url: ""
+      username-selector: "input[type='text']:not([readonly]):not([disabled])"
+      password-selector: "input[type='password']"
+      submit-selector: "button[type='submit'],input[type='submit'],button.el-button--primary,.login-btn,.login-button"
+      login-response-path: /papi/passport/login/pclogin
+      window-width: 1365
+      window-height: 900
+
+  http:
+    connect-timeout: 5s
+    read-timeout: 15s
+    retry-times: 2
+    # 业务请求头静态兜底；浏览器模式捕获到真实请求头时以捕获值为准。
+    headers:
+      accept: "application/json, text/plain, */*"
+      accept-language: "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6"
+      ebbusinessid: "1324285704749301761"
+      enabletrans: "0"
+      eteamsid: "PCACCOUNT_989bfab960a1578d9462b216ee99673b-DMKINH98JOD6E"
+      langtype: "zh_CN"
+      timezoneoffset: "-480"
+
+  list:
+    path: "/api/ebuilder/form/list/getListDatas?passid=${OA_LIST_PASSID:1315095892176920576}&cid=${OA_LIST_CID:1315095892176920576}"
+    # 项目列表页地址：浏览器登录成功后打开此页，自动捕获 listId/tableuid/业务头等动态参数。
+    page-url: "http://192.168.29.190:20600/ebdapp/view/1312380570776887297/PAGE/1319428994368913409-1178982614218894579?cusMenuId=1178982614218894579&appId_1319428994368913409=1312380570776887297"
+    page-size: 20
+    max-pages: 100
+    current-param: current
+    page-size-param: pageSize
+    # OA 真实请求未带 pageSize，先保持关闭；若需指定每页条数再改为 true。
+    send-page-size: false
+    date-group-field: xmlxsj
+    project-code-field: xmbh
+    data-id-field: id
+    date-format: yyyy-MM-dd
+    data-path: data.data
+    success-code-path: code
+    success-code: 200
+    # 以下为静态兜底参数；浏览器模式捕获成功时以真实请求为准。
+    request-template:
+      browser: "Edg"
+      current: 1
+      requiredMatch: 1
+      tableuid: "e81309f2b64741719befc4751037d7a6"
+      mapResult: "1"
+      recheckQuery: "1"
+      searchParamData:
+        searchType: "3"
+        quicksearchFields: {}
+        commonSearchFields: {}
+        type: and
+        groupFields: {}
+      listId: "1324285704749301761"
+      isFollow: 0
+      isShareToMe: 0
+      filterCondition: {}
+
+  detail:
+    # 项目类型二级/三级、工程性质、联系人、电话等仅详情接口提供，必须启用。
+    enabled: true
+    path: /api/ebuilder/form/form/core/getFormDataAndLayout
+    form-id-param: formId
+    data-id-param: dataId
+    form-id: "${OA_DETAIL_FORM_ID:1315095892176920579}"
+    # customParam.objId 为空时自动取 list.path 的 passid；ebbusinessid 为空时自动取 formId。
+    obj-id: "${OA_DETAIL_OBJ_ID:1315095892176920576}"
+    business-id: ""
+    form-data-path: data.formData
+    form-layout-path: data.columns
+    update-time-path: data.formData.updateTimeStamp
+    request-template:
+      module: ebuilderform
+      terminalType: PC
+      newLayout: true
+      layoutId: "1318616858969358347"
+      layoutMultId: "1318616858969358339"
+      dataCosLayout: false
+      permissionId: ""
+      allReadOnly: true
+      initialData: []
+      dynamicData: false
+      cost: false
+      orgAsyncPageQuery: true
+      customParam:
+        objId: ""
+        dataId: ""
+
+  sync:
+    cron: "0 0 12,23 * * ?"
+    overlap-days: 1
+    detail-concurrency: 3
+    max-projects-per-run: 500
+    dry-run: true
+    lock-key: xky:oa:project-sync:lock
+    lock-ttl-seconds: 1800
+
+  # 优先按 fieldId 映射（来自详情 dataDetails），fieldId 不确定时使用中文标签兜底。
+  field-mapping:
+    projectCode: "1315096179788734473"
+    projectName: "1315096179788734472"
+    clientUnit: "1315097829198782467"
+    leaderNames: "1315096179788734474"
+    contactName: "1315096179788734476"
+    contactPhone: "1315096570681090049"
+    assignDate: "1319444151367221249"
+    # 语义对应：项目类型三级→项目类别、工程性质→项目性质、工作地点→工程地点
+    categoryName: "1332564181239840770"
+    projectNature: "1315097038840913932"
+    projectLocation: "1333177927712751620"
+    # OA 详情专有字段（本地无独立列，留痕 extraData.oaNamedFields）
+    categoryLevel2: "1325688093234544643"
+    region: "1326239008572162050"
+  label-mapping:
+    projectCode: 项目编号
+    projectName: 项目名称
+    clientUnit: 委托单位
+    contactName: 联系人
+    contactPhone: 电话
+    categoryName: 项目类别
+    projectLocation: 工作地点
+    assignDate: 项目立项时间
+    projectNature: 工程性质
+    categoryLevel2: 项目类型二级
+    region: 所属区域

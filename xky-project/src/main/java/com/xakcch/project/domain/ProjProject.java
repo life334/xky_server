@@ -213,6 +213,15 @@ public class ProjProject extends BaseEntity
     /** 录入状态筛选-发票：true=只看「已开未付」/ 其他=不限 */
     private String invoiceUnpaid;
 
+    /** 快捷筛选：true=只看「已定未验」（项目类别为管线定线，且未被验线项目关联） */
+    private String lineSetUnverified;
+
+    /** 快捷筛选：true=只看「已定已验」（项目类别为管线定线，且已被其他项目通过关联定线引用） */
+    private String lineSetVerified;
+
+    /** 高级筛选（查询用）：输入定线编号，反查关联该定线编号的项目 */
+    private String relatedLineSetCode;
+
     /** 合同状态筛选（首页驾驶舱下钻）：bound=已关联合同 / unbound=未关联合同 */
     private String contractStatus;
 
@@ -678,6 +687,36 @@ public class ProjProject extends BaseEntity
     public void setInvoiceUnpaid(String invoiceUnpaid)
     {
         this.invoiceUnpaid = invoiceUnpaid;
+    }
+
+    public String getLineSetUnverified()
+    {
+        return lineSetUnverified;
+    }
+
+    public void setLineSetUnverified(String lineSetUnverified)
+    {
+        this.lineSetUnverified = lineSetUnverified;
+    }
+
+    public String getLineSetVerified()
+    {
+        return lineSetVerified;
+    }
+
+    public void setLineSetVerified(String lineSetVerified)
+    {
+        this.lineSetVerified = lineSetVerified;
+    }
+
+    public String getRelatedLineSetCode()
+    {
+        return relatedLineSetCode;
+    }
+
+    public void setRelatedLineSetCode(String relatedLineSetCode)
+    {
+        this.relatedLineSetCode = relatedLineSetCode;
     }
 
     public String getContractStatus()

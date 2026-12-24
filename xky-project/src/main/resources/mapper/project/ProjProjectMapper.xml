@@ -265,6 +265,57 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                   and pm2.payment_type in ('advance', 'final')
                   and pm2.amount is not null and pm2.amount &gt; 0)
         </if>
+        <!-- 高级筛选：输入定线编号，反查关联该定线编号的项目。
+             兼容两种落库方式：手工填写定线编号（related_project_code_text）与
+             系统选择定线项目（related_project_id 指向工程编号为该编号的项目）。 -->
+        <if test="relatedLineSetCode != null and relatedLineSetCode != ''">
+            AND (
+                nullif(btrim(p.related_project_code_text), '') = btrim(#{relatedLineSetCode})
+                OR EXISTS (
+                    select 1 from proj_project rl
+                    where rl.id = p.related_project_id
+                      and btrim(coalesce(rl.project_code, '')) = btrim(#{relatedLineSetCode})
+                )
+            )
+        </if>
+        <!-- 已定未验：项目类别为「管线定线」，且没有任何验线项目通过关联定线引用到它。
+             关联关系兼容两种落库方式：related_project_id（选择系统项目）与
+             related_project_code_text（手工输入定线编号）。 -->
+        <if test="lineSetUnverified != null and lineSetUnverified == 'true'">
+            AND EXISTS (
+                select 1 from proj_category lc
+                where lc.id = p.project_category_id
+                  and lc.del_flag = '0'
+                  and btrim(lc.name) = '管线定线'
+            )
+            AND NOT EXISTS (
+                select 1 from proj_project linked
+                where linked.del_flag = '0'
+                  and (
+                      linked.related_project_id = p.id
+                      or (p.project_code is not null
+                          and btrim(linked.related_project_code_text) = btrim(p.project_code))
+                  )
+            )
+        </if>
+        <!-- 已定已验：项目类别为「管线定线」，且已被其他项目通过关联定线引用 -->
+        <if test="lineSetVerified != null and lineSetVerified == 'true'">
+            AND EXISTS (
+                select 1 from proj_category lc
+                where lc.id = p.project_category_id
+                  and lc.del_flag = '0'
+                  and btrim(lc.name) = '管线定线'
+            )
+            AND EXISTS (
+                select 1 from proj_project linked
+                where linked.del_flag = '0'
+                  and (
+                      linked.related_project_id = p.id
+                      or (p.project_code is not null
+                          and btrim(linked.related_project_code_text) = btrim(p.project_code))
+                  )
+            )
+        </if>
         <!-- 导出「仅已勾选的行」：id 集合由 Controller 下推，避免先查全表再内存过滤 -->
         <if test="params.exportIds != null and params.exportIds.size &gt; 0">
             AND p.id in

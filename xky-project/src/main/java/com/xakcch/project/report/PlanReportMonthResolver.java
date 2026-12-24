@@ -20,23 +20,23 @@ import com.xakcch.project.mapper.ProjWorkloadMapper;
 /**
  * 拟上报时间（{@code proj_payment.plan_report_month}）按规则推导的<b>唯一收口</b>（需求 2026-11-23）。
  *
- * <p>规则（用户确认版）：</p>
+ * <p>规则（2026-12-23 用户重新确认）：</p>
  * <ol>
- *   <li>项目未办结 → 拟上报时间默认<b>空</b>（真正的空，不再兜底为到账月份）；</li>
- *   <li>项目已办结且预付款金额 ≥ 项目外部产值金额（外产 &gt; 0）→ 预付款拟上报时间 = 办结日期【年月】；</li>
- *   <li>项目已办结且预付款金额 &lt; 外部产值 → 默认空；再次填写尾款到账时间后，
- *       尾款拟上报时间 = 尾款到账日期【年月】，同时自动给预付款赋同值。</li>
+ *   <li><b>预付款拟上报时间非空即人工填写</b>：原样保留，任何重算不得覆盖或清空；</li>
+ *   <li>预付款为空且已办结、预付款金额 ≥ 项目外部产值金额（外产 &gt; 0）
+ *       → 自动取办结日期【年月】（优先于尾款同步）；</li>
+ *   <li>预付款为空且尾款拟上报时间非空 → 同步尾款月份给预付款（不区分项目是否办结）；</li>
+ *   <li>预付款为空且不满足上述条件 → 保持空。</li>
  * </ol>
  *
- * <p>边界约定（均已与用户确认）：</p>
+ * <p>尾款保持原自动推导逻辑：已办结、外产 &gt; 0 且预付款 &lt; 外产时，
+ * 尾款拟上报时间取尾款到账日期【年月】；尾款现值非空且不等于到账年月时仍按手工值保护。</p>
+ *
+ * <p>边界约定：</p>
  * <ul>
- *   <li>已办结但外部产值合计 = 0 → 拟上报时间空；</li>
- *   <li>已办结、预付款 &lt; 外产但尾款无到账时间 → 两笔都空（等尾款到账再触发重算）；</li>
- *   <li>办结日期（close_time）为空 → 视为无办结年月，目标为空；</li>
- *   <li>办结回退（closed/archived → ongoing）→ 目标为空；</li>
- *   <li>{@code other} 进度款笔 / {@code refund} 退款笔不参与重算，保持用户手工值；</li>
- *   <li><b>手工值保护（近似判定）</b>：现值非空且 ≠ 该笔 pay_time 的年月 → 视为手工填写，保留不覆盖。
- *       无标记列下的折中：手工填的值恰好等于到账年月会被重算覆盖（抽样实测未出现）。</li>
+ *   <li>前端只回显和原样提交，不自动给拟上报时间赋值；</li>
+ *   <li>{@code other} 进度款笔 / {@code refund} 退款笔不参与重算；</li>
+ *   <li>规则 2/3 自动写入预付款后，该值即非空，后续按人工值保留，不再自动更新。</li>
  * </ul>
  *
  * <p>调用方（重算触发点）：费用结算 {@code save()/savePayment()/saveWorkload()}、
@@ -92,35 +92,43 @@ public class PlanReportMonthResolver
             return;
         }
 
-        String advanceTarget = null;
         String finalTarget = null;
-
         boolean finished = "closed".equals(project.getStatus()) || "archived".equals(project.getStatus());
-        if (finished)
-        {
-            BigDecimal externalOutput = sumExternalOutput(workloadMapper.selectWorkloadsByProjectId(projectId));
-            BigDecimal advanceAmount = (advance != null && advance.getAmount() != null)
+        BigDecimal externalOutput = finished
+                ? sumExternalOutput(workloadMapper.selectWorkloadsByProjectId(projectId)) : BigDecimal.ZERO;
+        BigDecimal advanceAmount = (advance != null && advance.getAmount() != null)
                 ? advance.getAmount() : BigDecimal.ZERO;
 
-            if (externalOutput.compareTo(BigDecimal.ZERO) > 0)
-            {
-                if (advanceAmount.compareTo(externalOutput) >= 0)
-                {
-                    // 规则 2：预付款 ≥ 外部产值 → 办结日期年月
-                    advanceTarget = monthOf(project.getCloseTime());
-                }
-                else
-                {
-                    // 规则 3：预付款 < 外部产值 → 尾款到账年月（两笔同值），尾款未到账则都空
-                    String finalMonth = (finl != null) ? monthOf(finl.getPayTime()) : null;
-                    advanceTarget = finalMonth;
-                    finalTarget = finalMonth;
-                }
-            }
+        if (finished && externalOutput.compareTo(BigDecimal.ZERO) > 0
+                && advanceAmount.compareTo(externalOutput) < 0)
+        {
+            // 尾款保持原逻辑：预付款 < 外产时，尾款取尾款到账年月
+            finalTarget = (finl != null) ? monthOf(finl.getPayTime()) : null;
         }
-        // 未办结 / 外产=0：目标保持 null（真正的空）
 
-        apply(advance, advanceTarget);
+        // 尾款最终生效值：现有人工值优先，否则用本次自动推导值。
+        // 规则 3 同步的是「尾款拟上报时间」，不再直接取尾款到账年月。
+        String finalPlanMonth = StringUtils.isBlank(finl == null ? null : finl.getPlanReportMonth())
+                ? finalTarget : finl.getPlanReportMonth().trim();
+
+        String advanceTarget = null;
+        if (finished && externalOutput.compareTo(BigDecimal.ZERO) > 0
+                && advanceAmount.compareTo(externalOutput) >= 0)
+        {
+            // 规则 2：预付款为空且已办结、预付款 ≥ 外产 → 办结日期年月（优先于尾款同步）
+            advanceTarget = monthOf(project.getCloseTime());
+        }
+        else if (StringUtils.isNotBlank(finalPlanMonth))
+        {
+            // 规则 3：预付款为空且尾款拟上报时间非空 → 同步尾款（不区分办结状态）
+            advanceTarget = finalPlanMonth;
+        }
+
+        // 规则 1：预付款非空即人工填写，绝对保留，不再做近似判定。
+        if (advance == null || StringUtils.isBlank(advance.getPlanReportMonth()))
+        {
+            apply(advance, advanceTarget);
+        }
         if (finl != null && finl != advance)
         {
             apply(finl, finalTarget);
