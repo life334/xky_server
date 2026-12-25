@@ -118,6 +118,7 @@ public class OaBrowserAuthenticator
             cdp.send("Page.navigate", objectMapper.createObjectNode().put("url", loginUrl));
             waitForLoginForm(cdp, config);
             fillLoginForm(cdp, config);
+            Thread.sleep(300L);
             String clickResult = clickSubmit(cdp, config);
             if (!"clicked".equals(clickResult))
             {
@@ -304,19 +305,35 @@ public class OaBrowserAuthenticator
 
     private void fillLoginForm(CdpClient cdp, OaSyncProperties.Browser config) throws Exception
     {
-        String expression = "(function(){"
+        String username = properties.getLogin().getUsername();
+        String password = properties.getLogin().getPassword();
+        String expression = "(function(){try{"
                 + "const u=document.querySelector(" + json(config.getUsernameSelector()) + ");"
                 + "const p=document.querySelector(" + json(config.getPasswordSelector()) + ");"
-                + "if(!u||!p)return false;"
-                + "function set(el,value){el.focus();el.value=value;"
+                + "if(!u||!p)return 'selector_missing';"
+                + "function set(el,value){"
+                + "try{el.focus();}catch(e){}"
+                + "let done=false;"
+                + "try{"
+                + "if(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement){"
+                + "const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
+                + "const desc=Object.getOwnPropertyDescriptor(proto,'value');"
+                + "if(desc&&desc.set){desc.set.call(el,value);done=true;}"
+                + "}"
+                + "}catch(e){}"
+                + "if(!done){el.value=value;}"
                 + "el.dispatchEvent(new Event('input',{bubbles:true}));"
-                + "el.dispatchEvent(new Event('change',{bubbles:true}));}"
-                + "set(u," + json(properties.getLogin().getUsername()) + ");"
-                + "set(p," + json(properties.getLogin().getPassword()) + ");"
-                + "return true;})()";
-        if (!Boolean.TRUE.equals(evaluate(cdp, expression)))
+                + "el.dispatchEvent(new Event('change',{bubbles:true}));"
+                + "try{el.blur();}catch(e){}"
+                + "}"
+                + "set(u," + json(username) + ");"
+                + "set(p," + json(password) + ");"
+                + "return (u.value===" + json(username) + "&&p.value===" + json(password) + ")?'ok':'value_mismatch';"
+                + "}catch(e){return 'js_error:'+(e&&e.message?e.message:String(e));}})()";
+        Object result = evaluate(cdp, expression);
+        if (!"ok".equals(String.valueOf(result)))
         {
-            throw new OaException("OA 登录表单填充失败，请检查选择器配置");
+            throw new OaException("OA 登录表单填充失败（" + result + "），请检查 username-selector / password-selector 配置");
         }
     }
 
@@ -583,7 +600,14 @@ public class OaBrowserAuthenticator
         JsonNode result = cdp.send("Runtime.evaluate", params);
         if (result.has("exceptionDetails"))
         {
-            throw new OaException("OA 登录页面脚本执行失败：" + result.path("exceptionDetails").path("text").asText());
+            JsonNode detail = result.path("exceptionDetails");
+            String desc = detail.path("exception").path("description").asText("");
+            String message = desc.isEmpty() ? detail.path("text").asText("") : desc;
+            if (message.length() > 500)
+            {
+                message = message.substring(0, 500);
+            }
+            throw new OaException("OA 登录页面脚本执行失败：" + message);
         }
         JsonNode value = result.path("result").path("value");
         if (value.isMissingNode() || value.isNull())
