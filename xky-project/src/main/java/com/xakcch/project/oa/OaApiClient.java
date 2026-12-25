@@ -72,6 +72,11 @@ public class OaApiClient
                 sessionExpireAt = session.getExpireAt();
                 dynamicHeaders = new LinkedHashMap<>(session.getHeaders());
                 dynamicListParams = new LinkedHashMap<>(session.getListParams());
+                if (!dynamicHeaders.containsKey("eteamsid"))
+                {
+                    throw new OaException("OA 动态请求头缺失 eteamsid，已停止同步以避免使用过期的静态兜底值；"
+                            + "请配置 oa.list.page-url 或检查列表页动态请求捕获日志");
+                }
             }
             return;
         }
@@ -237,6 +242,13 @@ public class OaApiClient
                     authenticate();
                     continue;
                 }
+                if (response.statusCode() == 404)
+                {
+                    java.net.http.HttpRequest actual = builder.build();
+                    throw new OaException(path + " HTTP 状态异常：404，诊断 url=" + actual.uri()
+                            + "，eteamsid=" + headerOf(actual, "eteamsid")
+                            + "，ebbusinessid=" + headerOf(actual, "ebbusinessid"));
+                }
                 return parseResponse(response, path);
             }
             catch (OaException ex)
@@ -253,6 +265,11 @@ public class OaApiClient
             }
         }
         throw new OaException("OA 请求失败：" + path + "，" + safeMessage(last), last);
+    }
+
+    private static String headerOf(java.net.http.HttpRequest request, String name)
+    {
+        return request.headers().firstValue(name).orElse("<空>");
     }
 
     private HttpRequest.Builder baseRequest(String path, Map<String, String> query)
@@ -287,7 +304,13 @@ public class OaApiClient
         Map<String, String> headers = properties.getHttp().getHeaders();
         if (headers != null)
         {
+            boolean browserMode = isBrowserMode();
             headers.forEach((k, v) -> {
+                String key = k == null ? "" : k.trim().toLowerCase();
+                if (browserMode && ("eteamsid".equals(key) || "ebbusinessid".equals(key)))
+                {
+                    return;
+                }
                 if (k != null && !k.trim().isEmpty() && v != null && !v.isEmpty())
                 {
                     builder.setHeader(k.trim(), v);

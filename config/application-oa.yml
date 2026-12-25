@@ -45,13 +45,11 @@ oa:
     connect-timeout: 5s
     read-timeout: 15s
     retry-times: 2
-    # 业务请求头静态兜底；浏览器模式捕获到真实请求头时以捕获值为准。
+    # 业务请求头静态兜底；浏览器模式下 eteamsid / ebbusinessid 完全由列表页真实请求动态捕获，此处留空且不再生效。
     headers:
       accept: "application/json, text/plain, */*"
       accept-language: "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6"
-      ebbusinessid: "1324285704749301761"
       enabletrans: "0"
-      eteamsid: "PCACCOUNT_989bfab960a1578d9462b216ee99673b-DMKINH98JOD6E"
       langtype: "zh_CN"
       timezoneoffset: "-480"
 

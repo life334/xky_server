@@ -97,19 +97,22 @@ public class OaBrowserAuthenticator
             cdp.send("Emulation.setDeviceMetricsOverride", metrics);
 
             AtomicReference<CompletableFuture<String>> loginRequest = new AtomicReference<>();
+            AtomicReference<String> loginRequestId = new AtomicReference<>();
             cdp.onEvent("Network.responseReceived", params -> {
                 JsonNode response = params.get("response");
                 String url = response == null ? "" : response.path("url").asText("");
                 if (url.contains(config.getLoginResponsePath()))
                 {
+                    loginRequestId.set(params.path("requestId").asText(""));
                     loginRequest.set(new CompletableFuture<>());
                 }
             });
             cdp.onEvent("Network.loadingFinished", params -> {
+                String rid = params.path("requestId").asText("");
                 CompletableFuture<String> future = loginRequest.get();
-                if (future != null)
+                if (future != null && rid.equals(loginRequestId.get()))
                 {
-                    future.complete(params.path("requestId").asText(""));
+                    future.complete(rid);
                 }
             });
 
@@ -139,11 +142,21 @@ public class OaBrowserAuthenticator
             {
                 throw new OaException("等待 OA 登录响应超时，请检查账号密码或登录页验证方式", ex);
             }
-            ObjectNode bodyParams = objectMapper.createObjectNode();
-            bodyParams.put("requestId", requestId);
-            JsonNode bodyResult = cdp.send("Network.getResponseBody", bodyParams);
-            String body = bodyResult.path("body").asText("");
-            validateLoginResponse(body, config);
+            String body = null;
+            try
+            {
+                ObjectNode bodyParams = objectMapper.createObjectNode();
+                bodyParams.put("requestId", requestId);
+                body = cdp.send("Network.getResponseBody", bodyParams).path("body").asText("");
+            }
+            catch (OaException ex)
+            {
+                log.warn("[oa] 登录响应体不可用（{}），改用 Cookie 与列表接口校验登录状态", safeMessage(ex));
+            }
+            if (body != null && !body.isEmpty())
+            {
+                validateLoginResponse(body, config);
+            }
 
             ObjectNode cookieParams = objectMapper.createObjectNode();
             JsonNode cookies = cdp.send("Network.getAllCookies", cookieParams).path("cookies");
@@ -160,6 +173,9 @@ public class OaBrowserAuthenticator
             browserSession = session;
             log.info("[oa] Chrome 登录成功，Cookie 数量={}，动态列表参数={}",
                     cookies.size(), session.getListParams().isEmpty() ? "未捕获" : "已捕获");
+            log.warn("[oa] 诊断：浏览器会话动态头 eteamsid={}，ebbusinessid={}，动态列表参数={}",
+                    session.getHeaders().get("eteamsid"), session.getHeaders().get("ebbusinessid"),
+                    session.getListParams().isEmpty() ? "未捕获" : "已捕获");
             return session;
         }
         catch (OaException ex)
@@ -305,35 +321,43 @@ public class OaBrowserAuthenticator
 
     private void fillLoginForm(CdpClient cdp, OaSyncProperties.Browser config) throws Exception
     {
+        String userSelector = json(config.getUsernameSelector());
+        String passSelector = json(config.getPasswordSelector());
         String username = properties.getLogin().getUsername();
         String password = properties.getLogin().getPassword();
-        String expression = "(function(){try{"
-                + "const u=document.querySelector(" + json(config.getUsernameSelector()) + ");"
-                + "const p=document.querySelector(" + json(config.getPasswordSelector()) + ");"
-                + "if(!u||!p)return 'selector_missing';"
-                + "function set(el,value){"
-                + "try{el.focus();}catch(e){}"
-                + "let done=false;"
-                + "try{"
-                + "if(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement){"
-                + "const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
-                + "const desc=Object.getOwnPropertyDescriptor(proto,'value');"
-                + "if(desc&&desc.set){desc.set.call(el,value);done=true;}"
-                + "}"
-                + "}catch(e){}"
-                + "if(!done){el.value=value;}"
-                + "el.dispatchEvent(new Event('input',{bubbles:true}));"
-                + "el.dispatchEvent(new Event('change',{bubbles:true}));"
-                + "try{el.blur();}catch(e){}"
-                + "}"
-                + "set(u," + json(username) + ");"
-                + "set(p," + json(password) + ");"
-                + "return (u.value===" + json(username) + "&&p.value===" + json(password) + ")?'ok':'value_mismatch';"
-                + "}catch(e){return 'js_error:'+(e&&e.message?e.message:String(e));}})()";
-        Object result = evaluate(cdp, expression);
-        if (!"ok".equals(String.valueOf(result)))
+
+        String check = "(function(){var u=document.querySelector(" + userSelector + ");"
+                + "var p=document.querySelector(" + passSelector + ");return !!(u&&p);})()";
+        if (!Boolean.TRUE.equals(evaluate(cdp, check)))
         {
-            throw new OaException("OA 登录表单填充失败（" + result + "），请检查 username-selector / password-selector 配置");
+            throw new OaException("OA 登录表单填充失败（selector_missing），请检查 username-selector / password-selector 配置");
+        }
+
+        fillByInput(cdp, userSelector, username, "填写用户名阶段", "用户名回填值不一致，请检查 username-selector");
+        fillByInput(cdp, passSelector, password, "填写密码阶段", "密码回填值不一致，请检查 password-selector");
+    }
+
+    /**
+     * 用 Chrome 原生输入事件填表：避免手写长 JS 拼接，同时让登录页框架真实感知输入。
+     */
+    private void fillByInput(CdpClient cdp, String selectorJson, String value, String stage, String mismatch) throws Exception
+    {
+        String text = value == null ? "" : value;
+        try
+        {
+            evaluate(cdp, "document.querySelector(" + selectorJson + ").focus()");
+            ObjectNode input = objectMapper.createObjectNode();
+            input.put("text", text);
+            cdp.send("Input.insertText", input);
+            Object actual = evaluate(cdp, "document.querySelector(" + selectorJson + ").value");
+            if (!text.equals(String.valueOf(actual)))
+            {
+                throw new OaException(mismatch);
+            }
+        }
+        catch (OaException ex)
+        {
+            throw new OaException("OA 登录表单填充失败（" + stage + "）：" + ex.getMessage(), ex);
         }
     }
 
@@ -383,18 +407,19 @@ public class OaBrowserAuthenticator
                 captured.compareAndSet(null, request);
             }
         });
+        int waitSeconds = Math.max(10, config.getPageLoadTimeoutSeconds());
         cdp.send("Page.navigate", objectMapper.createObjectNode().put("url", pageUrl.trim()));
-        long deadline = System.currentTimeMillis()
-                + TimeUnit.SECONDS.toMillis(Math.max(10, config.getPageLoadTimeoutSeconds()));
-        while (System.currentTimeMillis() < deadline && captured.get() == null)
-        {
-            Thread.sleep(100L);
-        }
-        JsonNode request = captured.get();
+        JsonNode request = waitForListRequest(captured, waitSeconds);
         if (request == null)
         {
-            log.warn("[oa] 未在项目列表页捕获到 {} 请求，将使用 application-oa.yml 中的静态兜底参数", keyword);
-            return null;
+            log.warn("[oa] 首次打开列表页未捕获到 {} 请求，尝试刷新页面重新捕获", keyword);
+            cdp.send("Page.reload", objectMapper.createObjectNode());
+            request = waitForListRequest(captured, waitSeconds);
+        }
+        if (request == null)
+        {
+            throw new OaException("未捕获到 OA 列表页动态请求（" + keyword + "），无法获取动态 eteamsid/ebbusinessid；"
+                    + "请检查 oa.list.page-url 是否可访问且登录后会自动发出列表查询");
         }
         CapturedListRequest result = new CapturedListRequest();
         JsonNode headers = request.path("headers");
@@ -442,7 +467,20 @@ public class OaBrowserAuthenticator
                 log.warn("[oa] 解析捕获的列表请求体失败，将使用静态兜底参数：{}", safeMessage(ex));
             }
         }
+        log.warn("[oa] 捕获到动态业务头：eteamsid={}，ebbusinessid={}，listId={}，tableuid={}",
+                result.headers.get("eteamsid"), result.headers.get("ebbusinessid"),
+                result.listParams.get("listId"), result.listParams.get("tableuid"));
         return result;
+    }
+
+    private JsonNode waitForListRequest(AtomicReference<JsonNode> captured, int waitSeconds) throws InterruptedException
+    {
+        long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(waitSeconds);
+        while (System.currentTimeMillis() < deadline && captured.get() == null)
+        {
+            Thread.sleep(100L);
+        }
+        return captured.get();
     }
 
     private String listPathKeyword()
@@ -627,7 +665,15 @@ public class OaBrowserAuthenticator
 
     private static String json(String value)
     {
-        return "\"" + (value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"")) + "\"";
+        if (value == null)
+        {
+            return "\"\"";
+        }
+        String escaped = value.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        return "\"" + escaped + "\"";
     }
 
     private static String maskUrl(String url)
