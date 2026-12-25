@@ -42,6 +42,18 @@ public interface OaSyncMapper
             + "from oa_sync_batch order by id desc limit 1")
     OaSyncBatch selectLatestBatch();
 
+    @Select({"<script>",
+            "select id,trigger_type as \"triggerType\",status,dry_run as \"dryRun\",",
+            "date_from as \"dateFrom\",date_to as \"dateTo\",total_candidates as \"totalCandidates\",",
+            "inserted_count as \"insertedCount\",skipped_count as \"skippedCount\",failed_count as \"failedCount\",",
+            "message,start_time as \"startTime\",end_time as \"endTime\" from oa_sync_batch where 1=1",
+            "<if test='dateFrom != null'> and start_time::date &gt;= #{dateFrom} </if>",
+            "<if test='dateTo != null'> and start_time::date &lt;= #{dateTo} </if>",
+            "order by id desc limit #{limit}",
+            "</script>"})
+    List<OaSyncBatch> selectBatches(@Param("dateFrom") LocalDate dateFrom,
+            @Param("dateTo") LocalDate dateTo, @Param("limit") int limit);
+
     @Select("select id,trigger_type as \"triggerType\",status,dry_run as \"dryRun\","
             + "date_from as \"dateFrom\",date_to as \"dateTo\",total_candidates as \"totalCandidates\","
             + "inserted_count as \"insertedCount\",skipped_count as \"skippedCount\",failed_count as \"failedCount\","

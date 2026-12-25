@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -23,8 +24,10 @@ import com.xakcch.project.oa.OaApiClient;
 import com.xakcch.project.oa.OaException;
 import com.xakcch.project.oa.OaFieldMapper;
 import com.xakcch.project.oa.OaSyncProperties;
+import com.xakcch.project.oa.domain.OaCategoryMapping;
 import com.xakcch.project.oa.domain.OaSyncBatch;
 import com.xakcch.project.oa.domain.OaSyncItem;
+import com.xakcch.project.oa.mapper.OaCategoryMappingMapper;
 import com.xakcch.project.oa.mapper.OaSyncMapper;
 import com.xakcch.project.oa.service.IOaSyncService;
 import com.xakcch.project.service.IProjProjectService;
@@ -45,18 +48,21 @@ public class OaSyncServiceImpl implements IOaSyncService
     private final OaApiClient apiClient;
     private final OaFieldMapper fieldMapper;
     private final OaSyncMapper syncMapper;
+    private final OaCategoryMappingMapper categoryMappingMapper;
     private final ProjProjectMapper projectMapper;
     private final IProjProjectService projectService;
     private final RedisTemplate<Object, Object> redisTemplate;
 
     public OaSyncServiceImpl(OaSyncProperties properties, OaApiClient apiClient, OaFieldMapper fieldMapper,
-            OaSyncMapper syncMapper, ProjProjectMapper projectMapper, IProjProjectService projectService,
+            OaSyncMapper syncMapper, OaCategoryMappingMapper categoryMappingMapper,
+            ProjProjectMapper projectMapper, IProjProjectService projectService,
             RedisTemplate<Object, Object> redisTemplate)
     {
         this.properties = properties;
         this.apiClient = apiClient;
         this.fieldMapper = fieldMapper;
         this.syncMapper = syncMapper;
+        this.categoryMappingMapper = categoryMappingMapper;
         this.projectMapper = projectMapper;
         this.projectService = projectService;
         this.redisTemplate = redisTemplate;
@@ -65,11 +71,25 @@ public class OaSyncServiceImpl implements IOaSyncService
     @Override
     public OaSyncBatch runSync(String triggerType)
     {
+        return runSync(triggerType, null, null);
+    }
+
+    @Override
+    public OaSyncBatch runSync(String triggerType, LocalDate dateFrom, LocalDate dateTo)
+    {
         if (!properties.isEnabled())
         {
             throw new ServiceException("OA 同步未启用，请先在 application-oa.yml 中设置 oa.enabled=true");
         }
         validateConfig();
+        LocalDate today = LocalDate.now();
+        LocalDate from = dateFrom != null ? dateFrom
+                : today.minusDays(Math.max(0, properties.getSync().getOverlapDays()));
+        LocalDate to = dateTo != null ? dateTo : today;
+        if (from.isAfter(to))
+        {
+            throw new ServiceException("OA 同步日期范围无效：开始日期不能晚于结束日期");
+        }
         String lockToken = UUID.randomUUID().toString();
         if (!Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(properties.getSync().getLockKey(),
                 lockToken, properties.getSync().getLockTtlSeconds(), TimeUnit.SECONDS)))
@@ -85,17 +105,16 @@ public class OaSyncServiceImpl implements IOaSyncService
             {
                 syncMapper.markBatchFailed(running.getId(), "上次任务异常中断，已由新任务接管");
             }
-            LocalDate today = LocalDate.now();
-            LocalDate from = today.minusDays(Math.max(0, properties.getSync().getOverlapDays()));
+            Set<String> unmappedCategories = ConcurrentHashMap.newKeySet();
             batch.setTriggerType(triggerType == null ? "manual" : triggerType);
             batch.setStatus("RUNNING");
             batch.setDryRun(properties.getSync().isDryRun());
             batch.setDateFrom(from);
-            batch.setDateTo(today);
+            batch.setDateTo(to);
             batch.setStartTime(LocalDateTime.now());
             syncMapper.insertBatch(batch);
 
-            List<Candidate> candidates = loadCandidates(from, today);
+            List<Candidate> candidates = loadCandidates(from, to);
             batch.setTotalCandidates(candidates.size());
             Set<String> existing = loadExistingCodes(candidates);
             List<Candidate> pending = new ArrayList<>();
@@ -135,7 +154,12 @@ public class OaSyncServiceImpl implements IOaSyncService
                 {
                     ItemResult result = future.get();
                     recordItem(batch.getId(), result.candidate, result.status, result.message);
-                    if ("INSERTED".equals(result.status) || "DRY_RUN".equals(result.status))
+                    if (result.unmappedCategory != null)
+                    {
+                        unmappedCategories.add(result.unmappedCategory);
+                    }
+                    if ("INSERTED".equals(result.status) || "DRY_RUN".equals(result.status)
+                            || "INSERTED_UNMAPPED".equals(result.status))
                     {
                         inserted++;
                     }
@@ -170,7 +194,14 @@ public class OaSyncServiceImpl implements IOaSyncService
             {
                 batch.setStatus("SUCCESS");
             }
-            batch.setMessage(buildResultMessage(batch));
+            String message = buildResultMessage(batch);
+            if (!unmappedCategories.isEmpty())
+            {
+                List<String> names = new ArrayList<>(unmappedCategories);
+                Collections.sort(names);
+                message += "；OA 类别未映射（已入库待回填）：" + String.join("、", names);
+            }
+            batch.setMessage(message);
             syncMapper.updateBatchResult(batch);
             log.info("[oaSync] 批次完成 id={}, status={}, candidates={}, inserted={}, skipped={}, failed={}, dryRun={}",
                     batch.getId(), batch.getStatus(), batch.getTotalCandidates(), inserted, skipped, failed,
@@ -262,6 +293,12 @@ public class OaSyncServiceImpl implements IOaSyncService
     public OaSyncBatch getRunningBatch()
     {
         return syncMapper.selectRunningBatch();
+    }
+
+    @Override
+    public List<OaSyncBatch> listBatches(LocalDate dateFrom, LocalDate dateTo, int limit)
+    {
+        return syncMapper.selectBatches(dateFrom, dateTo, Math.min(Math.max(limit, 1), 200));
     }
 
     @Override
@@ -440,31 +477,61 @@ public class OaSyncServiceImpl implements IOaSyncService
             {
                 throw new OaException("列表项目编号与详情项目编号不一致：" + candidate.projectCode);
             }
+            String oaCategory = project.getEngineeringProject() == null ? null
+                    : project.getEngineeringProject().trim();
+            Long categoryId = resolveCategoryId(oaCategory);
+            if (categoryId != null)
+            {
+                project.setProjectCategoryId(categoryId);
+            }
+            String unmapped = categoryId == null && oaCategory != null && !oaCategory.isEmpty() ? oaCategory : null;
             if (properties.getSync().isDryRun())
             {
-                return ItemResult.of(candidate, "DRY_RUN", "试运行，未写入数据库");
+                String message = unmapped == null ? "试运行，未写入数据库"
+                        : "试运行，未写入数据库；OA 类别「" + unmapped + "」未配置映射，请维护映射后回填";
+                return ItemResult.of(candidate, "DRY_RUN", message, unmapped);
             }
             ProjProject query = new ProjProject();
             query.setProjectCode(candidate.projectCode);
             if (projectMapper.checkProjectCodeUnique(query) != null)
             {
-                return ItemResult.of(candidate, "SKIPPED", "项目编号已存在");
+                return ItemResult.of(candidate, "SKIPPED", "项目编号已存在", null);
             }
             int rows = projectService.insertProject(project);
             if (rows > 0)
             {
-                return ItemResult.of(candidate, "INSERTED", "同步成功");
+                if (unmapped == null)
+                {
+                    return ItemResult.of(candidate, "INSERTED", "同步成功", null);
+                }
+                return ItemResult.of(candidate, "INSERTED_UNMAPPED",
+                        "同步成功；OA 类别「" + unmapped + "」未配置映射，project_category_id 为空，请维护映射后回填",
+                        unmapped);
             }
-            return ItemResult.of(candidate, "FAILED", "项目新增影响行数为 0");
+            return ItemResult.of(candidate, "FAILED", "项目新增影响行数为 0", null);
         }
         catch (DuplicateKeyException ex)
         {
-            return ItemResult.of(candidate, "SKIPPED", "项目编号已存在（并发唯一约束）");
+            return ItemResult.of(candidate, "SKIPPED", "项目编号已存在（并发唯一约束）", null);
         }
         catch (Exception ex)
         {
-            return ItemResult.of(candidate, "FAILED", safeMessage(ex));
+            return ItemResult.of(candidate, "FAILED", safeMessage(ex), null);
         }
+    }
+
+    private Long resolveCategoryId(String oaCategoryName)
+    {
+        if (oaCategoryName == null || oaCategoryName.isEmpty())
+        {
+            return null;
+        }
+        OaCategoryMapping mapping = categoryMappingMapper.selectByOaName(oaCategoryName);
+        if (mapping == null || mapping.getCategoryId() == null)
+        {
+            return null;
+        }
+        return categoryMappingMapper.selectValidCategoryId(mapping.getCategoryId());
     }
 
     private void recordItem(Long batchId, Candidate candidate, String status, String message)
@@ -647,17 +714,19 @@ public class OaSyncServiceImpl implements IOaSyncService
         private final Candidate candidate;
         private final String status;
         private final String message;
+        private final String unmappedCategory;
 
-        private ItemResult(Candidate candidate, String status, String message)
+        private ItemResult(Candidate candidate, String status, String message, String unmappedCategory)
         {
             this.candidate = candidate;
             this.status = status;
             this.message = message;
+            this.unmappedCategory = unmappedCategory;
         }
 
-        private static ItemResult of(Candidate candidate, String status, String message)
+        private static ItemResult of(Candidate candidate, String status, String message, String unmappedCategory)
         {
-            return new ItemResult(candidate, status, message);
+            return new ItemResult(candidate, status, message, unmappedCategory);
         }
     }
 }

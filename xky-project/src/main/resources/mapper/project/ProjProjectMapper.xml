@@ -187,7 +187,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <if test="newDateEnd != null and newDateEnd != ''">
             AND <include refid="newDateExpr"/> &lt; to_date(#{newDateEnd}, 'YYYY-MM-DD') + interval '1 day'
         </if>
-        <!-- 项目来源筛选（manual=手动录入 / import=Excel 导入） -->
+        <!-- 项目来源筛选（manual=手动录入 / import=Excel 导入 / oa=OA 同步） -->
         <if test="dataSource != null and dataSource != ''">
             AND p.data_source = #{dataSource}
         </if>

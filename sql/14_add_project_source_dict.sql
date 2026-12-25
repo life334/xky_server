@@ -9,6 +9,7 @@
 -- 取值来源（代码写入点）：
 --   · ProjProjectServiceImpl  ：manual（界面新建/编辑）
 --   · ProjImportServiceImpl   ：import（Excel 导入）
+--   · OaFieldMapper           ：oa（从 OA 自动同步）
 --
 -- 幂等：可重复执行。
 -- =============================================================================
@@ -36,10 +37,29 @@ insert into sys_dict_data (dict_sort, dict_label, dict_value, dict_type, css_cla
 select 2, 'Excel 导入', 'import', 'proj_project_source', '', 'primary', 'N', '0', 'admin', now(), 'Excel 批量导入'
  where not exists (select 1 from sys_dict_data where dict_type = 'proj_project_source' and dict_value = 'import');
 
+insert into sys_dict_data (dict_sort, dict_label, dict_value, dict_type, css_class, list_class, is_default, status, create_by, create_time, remark)
+select 3, 'OA 同步', 'oa', 'proj_project_source', '', 'success', 'N', '0', 'admin', now(), '从 OA 自动同步'
+ where not exists (select 1 from sys_dict_data where dict_type = 'proj_project_source' and dict_value = 'oa');
+
+-- 若字典表里已有英文标签，统一纠正为中文
+update sys_dict_data
+   set dict_label = case dict_value
+                      when 'manual' then '手动录入'
+                      when 'import' then 'Excel 导入'
+                      when 'oa' then 'OA 同步'
+                    end
+ where dict_type = 'proj_project_source'
+   and dict_value in ('manual', 'import', 'oa')
+   and dict_label is distinct from case dict_value
+                      when 'manual' then '手动录入'
+                      when 'import' then 'Excel 导入'
+                      when 'oa' then 'OA 同步'
+                    end;
+
 commit;
 
 -- -----------------------------------------------------------------------------
--- 步骤 3：核对（期望 1 条 dict_type + 2 条 dict_data）
+-- 步骤 3：核对（期望 1 条 dict_type + 3 条 dict_data）
 -- -----------------------------------------------------------------------------
 select dict_type, dict_name, status from sys_dict_type where dict_type = 'proj_project_source';
 select dict_sort, dict_label, dict_value, list_class from sys_dict_data
