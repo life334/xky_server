@@ -173,9 +173,6 @@ public class OaBrowserAuthenticator
             browserSession = session;
             log.info("[oa] Chrome 登录成功，Cookie 数量={}，动态列表参数={}",
                     cookies.size(), session.getListParams().isEmpty() ? "未捕获" : "已捕获");
-            log.warn("[oa] 诊断：浏览器会话动态头 eteamsid={}，ebbusinessid={}，动态列表参数={}",
-                    session.getHeaders().get("eteamsid"), session.getHeaders().get("ebbusinessid"),
-                    session.getListParams().isEmpty() ? "未捕获" : "已捕获");
             return session;
         }
         catch (OaException ex)
@@ -467,7 +464,7 @@ public class OaBrowserAuthenticator
                 log.warn("[oa] 解析捕获的列表请求体失败，将使用静态兜底参数：{}", safeMessage(ex));
             }
         }
-        log.warn("[oa] 捕获到动态业务头：eteamsid={}，ebbusinessid={}，listId={}，tableuid={}",
+        log.info("[oa] 捕获到动态业务头：eteamsid={}，ebbusinessid={}，listId={}，tableuid={}",
                 result.headers.get("eteamsid"), result.headers.get("ebbusinessid"),
                 result.listParams.get("listId"), result.listParams.get("tableuid"));
         return result;

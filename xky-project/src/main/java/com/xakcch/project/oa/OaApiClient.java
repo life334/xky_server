@@ -286,15 +286,23 @@ public class OaApiClient
         String url = path.startsWith("http://") || path.startsWith("https://") ? path : base + path;
         if (query != null && !query.isEmpty())
         {
-            StringJoinerText joiner = new StringJoinerText(url.contains("?") ? "&" : "?");
+            StringBuilder params = new StringBuilder();
             query.forEach((k, v) -> {
                 if (v != null)
                 {
-                    joiner.add(URLEncoder.encode(k, StandardCharsets.UTF_8) + "="
-                            + URLEncoder.encode(v, StandardCharsets.UTF_8));
+                    if (params.length() > 0)
+                    {
+                        params.append('&');
+                    }
+                    params.append(URLEncoder.encode(k, StandardCharsets.UTF_8))
+                            .append('=')
+                            .append(URLEncoder.encode(v, StandardCharsets.UTF_8));
                 }
             });
-            url += joiner.toString();
+            if (params.length() > 0)
+            {
+                url += (url.contains("?") ? "&" : "?") + params;
+            }
         }
         return HttpRequest.newBuilder(URI.create(url)).timeout(readTimeout);
     }
