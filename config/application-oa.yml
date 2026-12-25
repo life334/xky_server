@@ -36,7 +36,7 @@ oa:
       login-url: ""
       username-selector: "input[type='text']:not([readonly]):not([disabled])"
       password-selector: "input[type='password']"
-      submit-selector: "button[type='submit'],input[type='submit'],button.el-button--primary,.login-btn,.login-button"
+      submit-selector: "#root > div.ui-layout.weapp-passport-layout.ui-layout > div > div > div.ui-layout.ui-layout-has-side.ui-layout-children > div > div > div > div.weapp-passport-login-theme-0-box > div.weapp-passport-common-login-panel.weapp-passport-common-login-panel-no-header > div.weapp-passport-common-login-panel-btn > button"
       login-response-path: /papi/passport/login/pclogin
       window-width: 1365
       window-height: 900

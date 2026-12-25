@@ -21,8 +21,6 @@ set CONFIG_OA=%APP_DIR%config\application-oa.yml
 set CONFIG_LOCATION=%CONFIG_YML%,%CONFIG_DRUID%,%CONFIG_PROD%
 if exist "%CONFIG_OA%" set CONFIG_LOCATION=%CONFIG_LOCATION%,%CONFIG_OA%
 
-rem 切到脚本所在目录：保证 ./xky-pgtools、./uploadPath、./logs 等相对路径都能找到
-rem （以服务/计划任务方式启动时，工作目录可能是 C:\Windows\System32）
 cd /d "%APP_DIR%"
 
 if "%1"=="" (
