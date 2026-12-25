@@ -479,12 +479,17 @@ public class OaSyncServiceImpl implements IOaSyncService
             }
             String oaCategory = project.getEngineeringProject() == null ? null
                     : project.getEngineeringProject().trim();
-            Long categoryId = resolveCategoryId(oaCategory);
-            if (categoryId != null)
+            OaCategoryMapping mapping = resolveCategoryMapping(oaCategory);
+            if (mapping != null && mapping.getCategoryName() != null && !mapping.getCategoryName().trim().isEmpty())
             {
-                project.setProjectCategoryId(categoryId);
+                // 命中映射：外键与文本列同时写系统类别口径，保证列表、修改弹窗、导出一致；
+                // OA 原始类别名已留痕 extraData.oaOriginalCategory，可溯源、可重映射。
+                String canonicalName = mapping.getCategoryName().trim();
+                project.setProjectCategoryId(mapping.getCategoryId());
+                project.setEngineeringProject(canonicalName);
+                project.setCategoryName(canonicalName);
             }
-            String unmapped = categoryId == null && oaCategory != null && !oaCategory.isEmpty() ? oaCategory : null;
+            String unmapped = mapping == null && oaCategory != null && !oaCategory.isEmpty() ? oaCategory : null;
             if (properties.getSync().isDryRun())
             {
                 String message = unmapped == null ? "试运行，未写入数据库"
@@ -520,7 +525,7 @@ public class OaSyncServiceImpl implements IOaSyncService
         }
     }
 
-    private Long resolveCategoryId(String oaCategoryName)
+    private OaCategoryMapping resolveCategoryMapping(String oaCategoryName)
     {
         if (oaCategoryName == null || oaCategoryName.isEmpty())
         {
@@ -531,7 +536,15 @@ public class OaSyncServiceImpl implements IOaSyncService
         {
             return null;
         }
-        return categoryMappingMapper.selectValidCategoryId(mapping.getCategoryId());
+        if (categoryMappingMapper.selectValidCategoryId(mapping.getCategoryId()) == null)
+        {
+            return null;
+        }
+        if (mapping.getCategoryName() == null || mapping.getCategoryName().trim().isEmpty())
+        {
+            return null;
+        }
+        return mapping;
     }
 
     private void recordItem(Long batchId, Candidate candidate, String status, String message)

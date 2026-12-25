@@ -117,9 +117,10 @@ public class OaFieldMapper
         project.setLeaderNames(firstNonBlank(
                 mapped("leaderNames", byFieldId, byLabel),
                 displayText(displayRow, "xmfzr"), text(listRow, "xmfzr")));
-        project.setEngineeringProject(firstNonBlank(
+        String oaCategory = firstNonBlank(
                 mapped("categoryName", byFieldId, byLabel),
-                displayText(displayRow, "xmlx"), text(listRow, "xmlx")));
+                displayText(displayRow, "xmlx"), text(listRow, "xmlx"));
+        project.setEngineeringProject(oaCategory);
         project.setContactName(firstNonBlank(
                 mapped("contactName", byFieldId, byLabel),
                 displayText(displayRow, "lxr"), text(listRow, "lxr")));
@@ -144,6 +145,12 @@ public class OaFieldMapper
         ObjectNode extra = objectMapper.createObjectNode();
         extra.put("oaFormId", formId == null ? "" : formId);
         extra.put("oaDataId", dataId == null ? "" : dataId);
+        // OA 原始类别名（项目类型三级）单独留痕：同步命中映射后 engineering_project 会改写成系统规范名，
+        // 重映射 / 批量回填仍需靠这个原值反查 OA 类别映射。
+        if (oaCategory != null && !oaCategory.isEmpty())
+        {
+            extra.put("oaOriginalCategory", oaCategory);
+        }
         // 详情字段全量留痕（项目类型二级/三级、工程性质、所属区域等），便于核对中文标签并配置映射。
         if (detailFields.size() > 0)
         {
